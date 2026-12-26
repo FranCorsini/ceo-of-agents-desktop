@@ -1,6 +1,6 @@
 // App entry. The main process is the supervisor: it owns every child process; the renderer only calls window.coa.
 // Keep this import first: it sets the data folder and catches the errors nothing else handles, before any other module runs.
-import { safetyNet } from './system/install-safety-net';
+import { identity, safetyNet } from './system/install-safety-net';
 import { app, BrowserWindow, dialog, net, Notification, powerMonitor, protocol } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -198,8 +198,8 @@ async function main(): Promise<void> {
   // `quit` is created below; the button only works once the window is up.
   let quitRequest: () => Promise<boolean> = async () => false;
   const appUpdate = new AppUpdater({
-    // The in-app update is macOS only: off elsewhere it reports a dev build and the UI hides it.
-    packaged: packaged && process.platform === 'darwin',
+    // The in-app update is macOS only and never in a test package: off, it reports a dev build and the UI hides it.
+    packaged: packaged && process.platform === 'darwin' && !identity.testPackage,
     version: app.getVersion(),
     execPath: process.execPath,
     pid: process.pid,
