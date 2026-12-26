@@ -50,18 +50,18 @@ const view = () =>
 
 /** Runs code in the page itself (the test's own hand in it; the page's policy does not apply to this). */
 const inPage = (code) =>
-  app.evaluate(async (_electron, code) => {
+  app.evaluate(async (_app, code) => {
     const v = globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
     return v ? v.webContents.executeJavaScript(code) : null;
   }, code);
 
 const keyInPage = (keyCode, modifiers = []) =>
-  app.evaluate((_electron, { keyCode, modifiers }) => {
+  app.evaluate((_app, { keyCode, modifiers }) => {
     const v = globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
     for (const type of ['keyDown', 'keyUp']) v.webContents.sendInputEvent({ type, keyCode, modifiers });
   }, { keyCode, modifiers });
 
-const window_ = (fn, arg) => app.evaluate((_electron, { fn, arg }) => new Function('w', 'arg', `return (${fn})(w, arg)`)(globalThis.__win, arg), { fn: String(fn), arg });
+const window_ = (fn, arg) => app.evaluate((_app, { fn, arg }) => new Function('w', 'arg', `return (${fn})(w, arg)`)(globalThis.__win, arg), { fn: String(fn), arg });
 
 const emit = (event) => window_((w, e) => w.webContents.send('event', e), event);
 

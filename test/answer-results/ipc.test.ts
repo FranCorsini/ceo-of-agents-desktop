@@ -147,18 +147,25 @@ describe('getResults', () => {
     expect(await read()).toEqual({ kind: 'none', state: 'outside' });
   });
 
+  // Never written: on Windows the name is a device in any folder.
+  it.runIf(process.platform === 'win32')('refuses a reserved device name as outside', async () => {
+    answer('nul.md');
+    expect(await list()).toMatchObject([{ state: 'outside', opens: 'none' }]);
+    expect(await read()).toEqual({ kind: 'none', state: 'outside' });
+  });
+
   it('tells the states, at the limits', async () => {
     write('max.md', Buffer.alloc(MAX_DOCUMENT_BYTES, 'a'));
     write('big.md', Buffer.alloc(MAX_DOCUMENT_BYTES + 1, 'a'));
     write('max.html', Buffer.alloc(PAGE_MAX_BYTES, 'a'));
     write('big.html', Buffer.alloc(PAGE_MAX_BYTES + 1, 'a'));
     write('empty.md', '');
-    write('nul.md', 'a\0b');
+    write('binary.md', 'a\0b');
     write('max.png', png('', 5000, 5000));
     write('wide.png', png('', 5001, 5000));
     write('heavy.png', Buffer.concat([png(), Buffer.alloc(MAX_BITMAP_BYTES)]));
     write('wide.gif', Buffer.concat([Buffer.from('GIF89a'), Buffer.from([0x89, 0x13, 0x88, 0x13])]));
-    answer('max.md', 'big.md', 'max.html', 'big.html', 'empty.md', 'nul.md', 'max.png', 'wide.png', 'heavy.png', 'wide.gif', 'gone.md');
+    answer('max.md', 'big.md', 'max.html', 'big.html', 'empty.md', 'binary.md', 'max.png', 'wide.png', 'heavy.png', 'wide.gif', 'gone.md');
     const views = await list();
     expect(views.map((v) => v.state)).toEqual(['ok', 'tooLarge', 'ok', 'tooLarge', 'empty', 'unreadable', 'ok', 'tooLarge', 'tooLarge', 'tooLarge', 'missing']);
     expect(views.map((v) => v.opens)).toEqual(['panel', 'app', 'panel', 'folder', 'app', 'folder', 'panel', 'app', 'app', 'app', 'none']);

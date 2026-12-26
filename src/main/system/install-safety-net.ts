@@ -3,18 +3,21 @@
 import { app, dialog } from 'electron';
 import path from 'node:path';
 import { APP_VERSION, DEV } from '../config';
+import { appIdentity } from './app-identity';
 import { createErrorLog, ignoreStreamErrors, SafetyNet, setReporter } from './unexpected-errors';
 
 ignoreStreamErrors([process.stdout, process.stderr]);
 
+export const identity = appIdentity(app.getAppPath());
+
 // Both decide the data folder, so they come before anything writes there.
 if (DEV.userData) app.setPath('userData', DEV.userData);
-// The same name package.json productName gives: the data folder (derived from the app name) must not move.
-app.setName('CEO of Agents');
+// The data folder is derived from this name: for the normal app it is package.json productName and must not move.
+app.setName(identity.name);
 
 export const safetyNet = new SafetyNet({
   log: createErrorLog({ file: () => path.join(app.getPath('userData'), 'errors.log'), version: () => APP_VERSION }),
-  showStartupError: (text) => dialog.showErrorBox('CEO of Agents', text),
+  showStartupError: (text) => dialog.showErrorBox(identity.name, text),
   stopChildren: () => undefined,
   exit: (code) => app.exit(code),
   notice: () => undefined,

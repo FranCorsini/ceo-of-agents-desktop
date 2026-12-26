@@ -61,7 +61,7 @@ export const sel = {
   questionCard: '.ds-question-card',
   live: '.ds-turn-activity--live',
   composer: '.ds-composer__input',
-  replyChip: '.reply-chip',
+  replyChip: '.ds-composer__chip--reply',
   prereqs: '.ds-ready__mark',
   welcome: '.ds-welcome',
   settingsView: '.settings-view',
@@ -808,7 +808,7 @@ export function buildScenes(): Scene[] {
     steps: [],
   });
 
-  // Two images pasted into the composer, then a file that is not an image dropped on it: the error line under the box.
+  // Two images pasted into the composer, then an empty file dropped on it: the error line under the box.
   scenes.push({
     name: 'composer-images',
     state: thread(cosThread({ entries: finishedTurn })),
@@ -817,7 +817,7 @@ export function buildScenes(): Scene[] {
         { name: 'first.png', type: 'image/png', data: pngBase64(96, 64, [56, 189, 248]) },
         { name: 'second.png', type: 'image/png', data: pngBase64(64, 96, [167, 139, 250]) },
       ] } },
-      { files: { event: 'drop', selector: '.ds-composer', items: [{ name: 'notes.txt', type: 'text/plain', data: Buffer.from('not an image').toString('base64') }] } },
+      { files: { event: 'drop', selector: '.ds-composer', items: [{ name: 'notes.txt', type: 'text/plain', data: '' }] } },
       { waitFor: '.ds-composer__error' },
       { wait: 200 },
     ],
@@ -967,7 +967,8 @@ export function buildScenes(): Scene[] {
   scenes.push({
     name: 'focus-button',
     state: base(cosThread({ entries: finishedTurn }), {
-      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering')] },
+      // With no work to hand over the button is disabled, and Tab skips it.
+      tabs: { [ORG]: [tab('t1', 'max', 'Max', 'Engineering', { pendingWork: true })] },
       threads: {
         [`${ORG}|cos`]: cosThread({ entries: finishedTurn }),
         [`${ORG}|tab:t1`]: tabThread('t1', 'Max', 'Engineering', { entries: [entry('m1', 'user', 'Fix the flaky test in the welcome screen.', 3 * MIN), entry('m2', 'assistant', 'Fixed. The test no longer depends on the clock.', 2 * MIN, { author: 'Max' })] }),

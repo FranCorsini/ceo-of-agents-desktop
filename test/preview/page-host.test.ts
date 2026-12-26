@@ -258,7 +258,9 @@ describe('the static sign that a page wants the internet', () => {
     for (const html of [fill('<'), fill('<a '), fill(' ', '<img src="'), fill(' ', '<style>url(', '</style>'), fill('url( ', '<style>'), fill('<!--'), fill('<style></', ''), fill('a=', '<p ')]) {
       const start = performance.now();
       expect(says(html)).toBe(false);
-      expect(performance.now() - start, html.slice(0, 20)).toBeLessThan(200);
+      // The guard is against quadratic time, which takes minutes at this size. One pass takes about 100 ms at most on a fast
+      // machine and several times that on a loaded runner.
+      expect(performance.now() - start, html.slice(0, 20)).toBeLessThan(2000);
     }
   });
 });

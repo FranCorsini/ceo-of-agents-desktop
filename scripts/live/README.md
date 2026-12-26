@@ -2,6 +2,8 @@
 
 Scripts that drive the built app (`npm run build` first) with Playwright's Electron driver against the real, unmodified Claude Code. They are run by hand; `npm test` does not run them.
 
+A run never takes the focus: no window on the screen, no Dock icon, no system dialog, so it can run while the computer is used. Every script starts the app through `launch.mjs` or `result-pages-setup.mjs`, and both use `quiet.cjs` (dialogs answer "cancel"; a script that needs another answer stubs its own). On macOS the Electron started is a copy with `LSUIElement` set, made once per version in `node_modules/.cache/coa-quiet`. A check that cannot do without the real focus is run with `COA_LIVE_REAL_FOCUS=1`, off by default: it says so before it starts, and then shows the window and takes the focus.
+
 Rules (see `CLAUDE.md`):
 - Only against copies of an hq in a temp folder with the git remote removed; a local bare repo as remote for push checks. `COA_SOURCE_HQ` names the hq the `a-` scripts clone read-only.
 - Always set `COA_SCAN_ROOT` (or `ROOT` / `B_ROOT`) to the temp folder holding the copies and a fresh `COA_USER_DATA` (or `B_UD`).
