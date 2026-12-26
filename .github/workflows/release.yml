@@ -130,7 +130,7 @@ jobs:
           trap 'hdiutil detach "$volume" -force' EXIT
           app="$RUNNER_TEMP/CEO of Agents.app"
           ditto "$volume/CEO of Agents.app" "$app"
-          hdiutil detach "$volume"
+          hdiutil detach "$volume" || hdiutil detach "$volume" -force
           trap - EXIT
           node scripts/ci/smoke-packaged.mjs "$app/Contents/MacOS/Electron" --foreground
 
