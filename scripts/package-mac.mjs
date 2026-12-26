@@ -5,9 +5,11 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { appManifest } from './app-manifest.mjs';
 import { ensurePlugin } from './fetch-plugin.mjs';
 
-// --test: its own name and bundle id, so macOS does not confuse a local test build with the installed app (both ad-hoc signed).
+// --test: its own name and bundle id, so macOS does not confuse a local test build with the installed app (both ad-hoc signed),
+// and a marker in the app's package.json: its own data folder and no self-update (see scripts/app-manifest.mjs).
 const TEST = process.argv.includes('--test');
 const APP_NAME = TEST ? 'CEO of Agents Test' : 'CEO of Agents';
 const BUNDLE_ID = TEST ? 'io.github.iamgiolaga.ceo-of-agents.test' : 'io.github.iamgiolaga.ceo-of-agents';
@@ -37,10 +39,7 @@ sh('ditto', [electronApp, appDir]);
 const appRes = join(resources, 'app');
 mkdirSync(appRes, { recursive: true });
 cpSync('dist', join(appRes, 'dist'), { recursive: true });
-writeFileSync(
-  join(appRes, 'package.json'),
-  JSON.stringify({ name: pkg.name, productName: pkg.productName ?? APP_NAME, version: pkg.version, main: pkg.main }, null, 2) + '\n',
-);
+writeFileSync(join(appRes, 'package.json'), appManifest(pkg, { appName: APP_NAME, test: TEST }));
 
 // The plugin at the pinned version (plugin-pin.json), copied before the ad-hoc signing so the signature covers it.
 // The app loads it with --plugin-dir when no installed copy is found (src/main/system/bundled-plugin.ts).
