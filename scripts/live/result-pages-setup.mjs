@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import quiet from './quiet.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -165,41 +166,9 @@ esac
 `,
     0o755,
   );
-  // Loaded before the app. No network from the main process; nothing opened, no notification and no system dialog on this computer.
-  // And the check never disturbs whoever is using it: no Dock icon, never activated, the window never takes the focus and is
-  // drawn invisible and click-through. Calls that would move the system's focus are only noted (`__focus`).
+  // Loaded before the app: no network from the main process. That the run is quiet comes from quiet.cjs.
   const stubs = path.join(tmp, 'stubs.cjs');
-  put(
-    stubs,
-    `const { app, BaseWindow, BrowserWindow, dialog, shell, Notification } = require('electron');
-const quiet = () => { app.setActivationPolicy?.('accessory'); app.dock?.hide(); };
-quiet();
-app.on('will-finish-launching', quiet);
-app.whenReady().then(quiet);
-globalThis.__focus = [];
-app.focus = () => {};
-for (const Window of [BaseWindow, BrowserWindow]) {
-  Window.prototype.focus = function () {};
-  Window.prototype.moveTop = function () {};
-}
-BrowserWindow.prototype.show = function () {
-  this.setOpacity(0);
-  this.setIgnoreMouseEvents(true);
-  this.showInactive();
-};
-app.on('web-contents-created', (_e, contents) => {
-  contents.focus = () => globalThis.__focus.push({ page: contents.getURL().startsWith('coa-preview:') });
-  contents.setBackgroundThrottling?.(false);
-});
-dialog.showMessageBox = async (...a) => ({ response: a.at(-1)?.cancelId ?? 0, checkboxChecked: false });
-dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
-dialog.showSaveDialog = async () => ({ canceled: true });
-dialog.showErrorBox = () => {};
-globalThis.fetch = () => Promise.reject(new Error('no network in this check'));
-shell.openPath = async () => ''; shell.showItemInFolder = () => {}; shell.openExternal = async () => {};
-Notification.isSupported = () => false;
-`,
-  );
+  put(stubs, "globalThis.fetch = () => Promise.reject(new Error('no network in this check'));\n");
   const env = {
     PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
     HOME: home,
@@ -215,14 +184,10 @@ Notification.isSupported = () => false;
     COA_CLAUDE_BIN: claude,
     COA_PLUGIN_DIR: path.join(tmp, 'plugin'),
     COA_CLAUDE_RELEASES_URL: 'http://127.0.0.1:1',
+    ...(quiet.realFocus() ? { [quiet.REAL_FOCUS_ENV]: '1' } : {}),
   };
-  // The mock keychain keeps macOS from asking about the keychain the temporary HOME does not have.
-  const args = ['-r', stubs, '--use-mock-keychain', '--lang=en-US', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', root];
-  const app = await electron.launch({ args, cwd: root, env });
-  const page = await app.firstWindow();
-  // The window answers as a focused one to the DevTools protocol, without the system's focus.
-  const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  // The mock keychain (one of quiet's switches) also keeps macOS from asking about the keychain the temporary HOME does not have.
+  const { app, page } = await quiet.launchQuiet(electron, { root, env, args: ['-r', stubs, '--lang=en-US'] });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   return { app, proc: app.process(), page, tmp, hq, other, userData, errors };

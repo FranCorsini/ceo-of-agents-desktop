@@ -2,8 +2,8 @@
 // SHOTS=<folder> is required. REDUCED=1 emulates prefers-reduced-motion. See scripts/shots/README.md.
 import { build } from 'esbuild';
 import { spawn, spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import quiet from '../live/quiet.cjs';
 import { localesEsbuildPlugin } from '../locales-plugin.mjs';
 
 // A reader that goes away (EPIPE) must not end this script while the build or Electron is running.
@@ -32,7 +32,8 @@ await Promise.all([
   build({ ...common, entryPoints: ['scripts/shots/scenes.ts'], outfile: 'dist/shots/scenes.cjs' }),
 ]);
 
-const electron = createRequire(import.meta.url)('electron');
+// On macOS a Dock-less copy of Electron: the harness never shows a Dock icon, not even while it starts.
+const electron = quiet.quietElectron();
 const child = spawn(electron, ['scripts/shots/main.cjs'], {
   stdio: 'inherit',
   env: { ...process.env, SHOTS: resolve(shots), SHOTS_DIST: resolve('dist'), SHOTS_SCENES: scenes.join(',') },

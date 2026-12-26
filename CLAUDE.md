@@ -403,7 +403,7 @@ In the side area (macOS, `RESULT_PAGES_IN_PANEL`; a page's card on Windows still
 - It fails closed: hidden until a valid placement (CSS pixels times the zoom, rounded inwards, inside the content area). A page's events reach the window once per loaded page. `preview/asks-network.ts` feeds the "asks for the internet" note, since what the policy stops never reaches the app; it protects nothing.
 - The view is above everything the window draws. `renderer/overlay-watch.ts` is the one signal to hide it: a modal, anything floating or portalled or painted over its slot, a drag, the side area moving. A modal that holds the slot (full screen) does not cover it, nor does what lies inert under it (before it in the body, not stacked above). **A new kind of overlay must be caught there** (`aria-modal`, `popover`, a floating role or class). `renderer/ResultPage.tsx` places it and `result-page.ts` holds its state.
 - With the keyboard in the page, renderer-side shortcuts do not run (Cmd+Option+S): the menu's own do. Escape and F6 come back as `page-key`. With pages on, the View menu's reload, zoom and developer tools items are the app's own (`menu.ts`), acting on the window: Electron's roles act on whatever has the keyboard, so Cmd+R would load the page's file again.
-- `node scripts/live/result-pages.mjs` (by hand, after a build) checks this in the real app, on temporary folders with a fake Claude Code: placement, every kind of overlay, animations, keys, floods, a changed or deleted file, what is left after a reload or a close. **Run it after changing the placement, the overlay watcher, or what the app can draw over the side area.** It takes no focus (`result-pages-setup.mjs` keeps the window invisible and notes the calls that would move the keyboard); the system's real focus and system dialogs are listed as NOT PROVEN. The `result-page*` shots draw a stand-in where the native view goes.
+- `node scripts/live/result-pages.mjs` (by hand, after a build) checks this in the real app, on temporary folders with a fake Claude Code: placement, every kind of overlay, animations, keys, floods, a changed or deleted file, what is left after a reload or a close. **Run it after changing the placement, the overlay watcher, or what the app can draw over the side area.** It takes no focus (`quiet.cjs` keeps the window invisible and notes the calls that would move the keyboard); the system's real focus and system dialogs are listed as NOT PROVEN. The `result-page*` shots draw a stand-in where the native view goes.
 
 
 ## Hard rules
@@ -412,6 +412,7 @@ In the side area (macOS, `RESULT_PAGES_IN_PANEL`; a page's card on Windows still
 - No hard-coded personal paths or names in code or fixtures. Scrub recorded fixtures (paths, ids, names) before committing.
 - Test only against copies of an hq in a temp folder with the git remote removed (a local bare repo as remote for push tests). Test plugin install, update and sign-in only with an empty `CLAUDE_CONFIG_DIR`.
 - Keep Claude usage low in tests: unit tests use recorded fixtures; live checks use `COA_MODEL=haiku` and short prompts.
+- A test run never takes the focus: no window shown, no Dock icon, no system dialog, so it can run while the computer is used. Every run that starts the app goes through `scripts/live/quiet.cjs` (the live launchers, the screenshot harness, the packaged start-up check); a new one does too. On macOS it starts a copy of the app bundle with `LSUIElement` set, because the Dock icon shows before any code runs. The real focus only behind an explicit option, off by default, which says so before it starts: `COA_LIVE_REAL_FOCUS=1` for the live checks, `--foreground` for `scripts/ci/smoke-packaged.mjs`.
 
 ## Development overrides (environment)
 - `COA_CLAUDE_BIN`: path to `claude`.
@@ -422,7 +423,7 @@ In the side area (macOS, `RESULT_PAGES_IN_PANEL`; a page's card on Windows still
 - `COA_USER_DATA`: the app's data folder (live checks use a temp folder).
 - `COA_SCAN_ROOT`: folder searched at first launch instead of the home folder (live checks use a temp folder, so the scan never finds a real hq).
 - `COA_RESULT_PREVIEW=1`: switches on `RESULT_PREVIEW`, for the results of answers and the isolated pages (see "Isolated pages"); ignored in a packaged build.
-- `COA_SMOKE_FILE`: path where the app writes its first prerequisite check result as JSON (`{ ok, platform, packaged, claude, git }`); used by the CI smoke test (`scripts/ci/smoke-packaged.mjs`).
+- `COA_SMOKE_FILE`: path where the app writes its first prerequisite check result as JSON (`{ ok, platform, packaged, claude, git }`); used by the start-up check of a packaged app (`scripts/ci/smoke-packaged.mjs`: quiet on macOS; `--foreground` starts the app for real).
 - `COA_ALLOW_UNSUPPORTED_CLAUDE=1`: start sessions with an unsupported Claude Code version.
 
 ## Conventions
