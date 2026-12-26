@@ -163,6 +163,17 @@ const faded = async () => {
   await settle(60);
   await settle(60);
 };
+/** Holds the timers back while `run` acts, so a slow machine ends no fade early; then runs `check` and lets the time pass. */
+const midFade = async (run: () => void, check: () => void) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => run());
+    check();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+  } finally {
+    vi.useRealTimers();
+  }
+};
 const goFull = async () => {
   await click(enlarge()!);
   await faded();
@@ -308,16 +319,24 @@ describe('a page in full screen', () => {
     expect(places().at(-1)).toEqual(PANEL);
     calls.length = 0;
     enlarge()!.focus();
-    await click(enlarge()!);
-    // Still fading in: hidden, never a size on the way.
-    expect(places()).toEqual([null]);
-    expect(document.activeElement).toBe(fullButton(t('images.lightbox.close')));
+    await midFade(
+      () => void enlarge()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })),
+      () => {
+        // Still fading in: hidden, never a size on the way.
+        expect(places()).toEqual([null]);
+        expect(document.activeElement).toBe(fullButton(t('images.lightbox.close')));
+      },
+    );
     await faded();
     expect(places()).toEqual([null, WHOLE]);
     calls.length = 0;
-    await act(async () => void fullButton(t('images.lightbox.close')).click());
-    expect(places()).toEqual([null]);
-    expect(layer()).not.toBeNull();
+    await midFade(
+      () => fullButton(t('images.lightbox.close')).click(),
+      () => {
+        expect(places()).toEqual([null]);
+        expect(layer()).not.toBeNull();
+      },
+    );
     await faded();
     expect(places().at(-1)).toEqual(PANEL);
     expect(places().filter(Boolean)).toEqual([PANEL]);
