@@ -3,8 +3,9 @@
 
 import type { PermissionDetails } from './permission-card';
 import type { ResultKind } from './results';
-import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
+import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledProblem, ScheduledProblemRef, ScheduledReapproval, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from './scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledOrgVisibility, ScheduledCreateResult, ScheduledPlanCard, ScheduledPlanInput, ScheduledPlanResult } from './scheduled-plan';
+import type { ScheduledEditInput, ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from './scheduled-edit';
 import type { TrialState } from './scheduled-trial';
 import type { ModelListState } from './model-list';
 import type { PlanUsage } from './usage';
@@ -849,6 +850,11 @@ export interface Settings {
   chartShowSkills: boolean;
   /** The chat's timeline panel is open (saved by the app, not in the hq; off by default; used by the chief of staff chat only). */
   timelineOpen: boolean;
+  /**
+   * The path of the app's settings file of this org when it exists and cannot be read or does not hold a JSON object,
+   * else null. While set, auto push is off and nothing is saved in that file.
+   */
+  unreadableSettingsFile: string | null;
 }
 
 /** What the user can change. `model: null` removes the choice (back to org.yaml). */
@@ -1430,6 +1436,12 @@ export interface CoaApi {
   runScheduledTask(orgId: OrgId, input: { id: string; seenRunning?: string; onlyCheck?: true }): Promise<ScheduledActionResult>;
   /** Turns it on again, only while it is what was approved. */
   resumeScheduledTask(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** Pauses the task and withdraws its approval. */
+  withdrawScheduledApproval(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult>;
+  /** The summary of a new approval of a withdrawn task; sends nothing. */
+  getScheduledReapproval(orgId: OrgId, input: { id: string }): Promise<ScheduledReapproval>;
+  /** The press on that summary: `token` stands for what it showed. */
+  reapproveScheduledTask(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledActionResult>;
   /** A new time with no more runs than now; `seen` is the time the user was looking at. */
   setScheduledTime(orgId: OrgId, input: ScheduledTimeInput): Promise<ScheduledActionResult>;
   /** Turns it off and, only once read back off, takes it off the list. */
@@ -1442,6 +1454,12 @@ export interface CoaApi {
   planScheduledTask(orgId: OrgId, input: ScheduledPlanInput): Promise<ScheduledPlanResult>;
   /** Creates the task of a plan shown, on the user's press: at most one request per call, and it is read back. */
   createScheduledTask(orgId: OrgId, input: { planId: string }): Promise<ScheduledCreateResult>;
+  /** What changing a task would be, to be shown before approving it (`ScheduledTaskView.edit` is where it starts). Sends nothing. */
+  planScheduledEdit(orgId: OrgId, input: ScheduledEditInput): Promise<ScheduledEditPlanResult>;
+  /** Sends a change that widens nothing; one that does is not sent and its summary comes back (`card`). */
+  saveScheduledEdit(orgId: OrgId, input: ScheduledEditInput): Promise<ScheduledEditSaveResult>;
+  /** Sends the change of a summary shown, on the user's press; `discardScheduledPlan` and the trial calls take its planId too. */
+  approveScheduledEdit(orgId: OrgId, input: { planId: string }): Promise<ScheduledEditResult>;
   /** The account's connectors as a new task of `owner` may be given them, from what the app has read; starts nothing. */
   getScheduledConnectors(orgId: OrgId, owner: string): Promise<ScheduledConnectors>;
   /** What giving new tasks the whole org would attach; `off` while creating is switched off. */

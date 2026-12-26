@@ -5,20 +5,25 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Banner, EmptyState, LinkButton, ScheduledArea, ScheduledGroup, ScheduledRow, Select } from '@ceo-of-agents/design-system';
 import { formatTime } from '../shared/format';
-import type { ScheduledAddCard, ScheduledViewData } from '../shared/scheduled';
+import type { ScheduledAddCard, ScheduledReapprovalCard, ScheduledViewData } from '../shared/scheduled';
 import { outcomeOf, SCHEDULED_LIST_URL, taskPage } from '../shared/scheduled-rules';
 import { t, tn } from '../shared/strings';
 import type { OrgChart, OrgId } from '../shared/types';
 import { api } from './api';
 import { useDsAvatars, type PersonAvatar } from './ds-avatar';
 import { prefersReducedMotion } from './jump-scroll';
-import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText, type TaskNotice } from './scheduled-actions';
+import { availableFor, DeleteTaskDialog, NotSavedBanner, runningNow, TaskNoticeBanner, useScheduledActions, actionErrorText, WithdrawTaskDialog, type TaskNotice } from './scheduled-actions';
 import { ownerSubject } from './scheduled-add';
 import { addReadError, ScheduledAddDialog } from './ScheduledAddDialog';
 import { ScheduledDetailView } from './ScheduledDetailView';
+import { ScheduledReapprove } from './ScheduledReapprove';
 import { ScheduledChooseOrg } from './ScheduledConnectDialog';
 import { useSectionCreate, type SectionCreate } from './scheduled-section';
 import { ScheduledTimeDialog, type TimeTarget } from './ScheduledTimeDialog';
+import { ScheduledForm, type FormValues } from './ScheduledForm';
+import { EditNoteBanner, type EditEntry, type EditFrom, type EditView } from './scheduled-edit';
+import { editValuesOf, type EditStart, type EditTarget } from './scheduled-edit-logic';
+import type { ScheduledOwnTask, ScheduledTaskView } from '../shared/scheduled';
 import { nameOf, scheduledState, type OtherRow, type OwnRow } from './scheduled-logic';
 
 /** Where "Open on Claude" and "Check on Claude" go: the list, not a task's own page. */
@@ -77,9 +82,19 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const assignBusy = useRef(false);
   /** The task whose delete is being confirmed. */
   const [deleting, setDeleting] = useState<{ id: string; name: string; running: boolean; fromRow: boolean; other?: true } | null>(null);
+  /** The task whose withdrawal is being confirmed. */
+  const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
+  /** The withdrawn task whose summary for a new approval is shown in place of its detail. */
+  const [approving, setApproving] = useState<string | null>(null);
   /** The task just deleted: its banner stays until closed. */
   const [deleted, setDeleted] = useState<{ id: string; name: string; other?: true } | null>(null);
   const [editing, setEditing] = useState<(TimeTarget & { fromRow: boolean }) | null>(null);
+  /** The open form of a change; `nonce` tells one opening from the next. */
+  const [changing, setChanging] = useState<{ target: EditTarget; start: FormValues; rules: boolean; from: EditFrom; nonce: number } | null>(null);
+  const changingNow = useRef(0);
+  const opening = useRef(false);
+  /** The task whose detail takes the focus on "Edit". */
+  const [focusEdit, setFocusEdit] = useState<string | null>(null);
   /** The task whose "Run now" waits for a yes, beside the run in progress. */
   const [confirming, setConfirming] = useState<{ id: string; startedAt: string; readAt: string } | null>(null);
   /** Tasks whose action, started from the menu of their row, is under way: the row says so. */
@@ -264,7 +279,59 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   const others = shown?.others ?? [];
   const showOthers = othersOpen ?? total === 0;
 
-  const creation = useSectionCreate({ create, orgId, cosName, chart, data, shown: shown?.kind ?? null, ownerEmpty: ownerEmpty ? { id: inCharge, name: ownerName(inCharge) } : undefined, alive, say: setStatus, onOpenClaude: openClaude, readStored, onGone: () => setFocusOn({ heading: true }) });
+  const edits = create?.plans.edits;
+  const openForm = (target: EditTarget, from: EditFrom, held?: { values: FormValues; rules: boolean } | null) => {
+    const draft = held === undefined ? edits!.draft(orgId, target) : held;
+    setChanging({ target, start: draft?.values ?? editValuesOf(target), rules: !!draft?.rules, from, nonce: ++changingNow.current });
+  };
+  const closeForm = () => {
+    changingNow.current++;
+    setChanging(null);
+  };
+  const editView: EditView = {
+    say: (text) => alive.current && setStatus(text),
+    refresh: async () => {
+      if (!alive.current) return;
+      await readStored();
+      if (alive.current) setVersion((n) => n + 1);
+    },
+    // The form goes in the same frame as the summary comes, so that the card keeps the focus it is given.
+    show: () => {
+      closeForm();
+      create!.plans.showSection(orgId);
+    },
+    raise: actions.raise,
+    open: (id) => {
+      closeForm();
+      create!.plans.leaveSection(orgId);
+      setOpenId(id);
+    },
+    openClaude,
+  };
+  const creation = useSectionCreate({
+    create,
+    orgId,
+    cosName,
+    chart,
+    data,
+    shown: shown?.kind ?? null,
+    ownerEmpty: ownerEmpty ? { id: inCharge, name: ownerName(inCharge) } : undefined,
+    alive,
+    say: setStatus,
+    onOpenClaude: openClaude,
+    readStored,
+    onGone: () => setFocusOn({ heading: true }),
+    editView,
+    onEditChange: (entry: EditEntry) => openForm(entry.target, entry.from, { values: entry.values, rules: !!(entry.card.changes.rules || entry.card.changes.tools) }),
+    // Back to where the change was started.
+    onEditDropped: (entry: EditEntry) => {
+      create!.plans.leaveSection(orgId);
+      if (entry.from === 'detail') {
+        setOpenId(entry.target.id);
+        setFocusEdit(entry.target.id);
+      } else setFocusOn({ row: entry.target.id, button: '.ds-scheduled-row__actions button' });
+    },
+  });
   // Summaries take the place of an opened task.
   useEffect(() => {
     if (creation.showing) setOpenId(null);
@@ -327,6 +394,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   /** A run in progress is confirmed first, in the detail; `seen`: the start of the one the yes is for. */
   const runTask = async (task: OwnRow['task'], seen?: string) => {
     const { id, lastRun, readAt } = task;
+    // Run only through a new approval.
+    if (task.withdrawn !== undefined) return approveFor(id);
     const ask = (startedAt: string, at: string) => {
       setOpenId(id);
       setConfirming({ id, startedAt, readAt: at });
@@ -335,6 +404,28 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     if (seen === undefined && runningNow(task) && lastRun?.startedAt !== undefined && readAt !== null) return ask(lastRun.startedAt, readAt);
     const result = await actions.run(task, seen, true);
     if (result && !result.ok && result.reason === 'running' && result.inProgress?.startedAt !== undefined) ask(result.inProgress.startedAt, result.inProgress.readAt);
+  };
+  /** Resume or "Run now" of a withdrawn task: the summary of a new approval, never the action itself. */
+  const approveFor = (id: string) => {
+    setStatus('');
+    setOpenId(id);
+    setApproving(id);
+  };
+  useEffect(() => {
+    if (approving !== null && approving !== openId) setApproving(null);
+  }, [openId, approving]);
+  const approve = async (task: OwnRow['task'], card: ScheduledReapprovalCard) => {
+    const result = await actions.reapprove(task, card);
+    // The task changed: the summary stays and is made again.
+    if (!result || !alive.current || result.reason === 'changedSince') return result;
+    setApproving(null);
+    // Approved, and a run was in progress: the detail asks.
+    if (!result.ok && result.reason === 'running' && result.inProgress?.startedAt !== undefined) setConfirming({ id: task.id, startedAt: result.inProgress.startedAt, readAt: result.inProgress.readAt });
+    return result;
+  };
+  const confirmWithdraw = async () => {
+    if (!withdrawing) return;
+    if ((await actions.withdraw(withdrawing)) && alive.current) setWithdrawing(null);
   };
   // The question goes with the detail it is asked in.
   useEffect(() => {
@@ -360,7 +451,27 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
   }, [reveal]);
 
   const askDelete = (task: OwnRow['task'], fromRow = false) => setDeleting({ id: task.id, name: nameOf(task), running: runningNow(task), fromRow });
-  const askTime = (task: OwnRow['task'], fromRow = false) => setEditing({ id: task.id, name: nameOf(task), cron: task.cron, once: task.once, form: task.time?.form ?? null, fromRow });
+  /** "Edit": the whole form, or only the time with why. */
+  const editTask = (task: ScheduledOwnTask, edit: NonNullable<ScheduledTaskView['edit']>, from: EditFrom) => {
+    const facts = { id: task.id, cron: task.cron, once: task.once, form: task.time?.form ?? null };
+    edits!.forgetNote(orgId, task.id);
+    if (edit.ok) openForm({ ...facts, name: nameOf(task), edit: edit as EditStart }, from);
+    else setEditing({ ...facts, name: nameOf(task), why: edit.why, fromRow: from === 'row' });
+  };
+  /** A row does not hold what a change starts from: the task is read. */
+  const editRow = async (task: OwnRow['task']) => {
+    if (opening.current) return;
+    opening.current = true;
+    const read = await api()
+      .getScheduledTask(orgId, task.id)
+      .catch(() => null);
+    opening.current = false;
+    if (!alive.current) return;
+    if (!read?.ok) return actions.fail(task.id, nameOf(task), 'readFailed');
+    if (read.detail.edit) editTask(read.detail.task, read.detail.edit, 'row');
+    // It cannot be changed any more: the list says why.
+    else await readStored();
+  };
   const confirmDelete = async () => {
     if (!deleting) return;
     const { id, name, fromRow, other } = deleting;
@@ -377,7 +488,11 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     return actions.dismiss(task);
   };
 
-  const available = (task: OwnRow['task']) => availableFor(task, data?.canChange ?? false, new Date());
+  const available = (task: OwnRow['task']) => {
+    const can = availableFor(task, data?.canChange ?? false, new Date());
+    // Changing is there where creating is.
+    return { ...can, edit: can.edit && !!create };
+  };
   const rowMenu = (r: OwnRow) => {
     const can = available(r.task);
     const disabled = actions.busy.has(r.id) || undefined;
@@ -400,6 +515,7 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       label: t(`scheduled.${to}`),
       disabled,
       onSelect: () => {
+        if (to === 'resume' && r.task.withdrawn !== undefined) return approveFor(r.id);
         follow(r.id);
         void asRow(r.id, () => actions[to](r.task));
       },
@@ -409,8 +525,8 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
       items: [
         ...(can.pause ? [toggle('pause')] : []),
         ...(can.resume ? [toggle('resume')] : []),
-        ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => askTime(r.task, true) }] : []),
-        ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), disabled, onSelect: () => void asRow(r.id, () => runTask(r.task)) }] : []),
+        ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), disabled, onSelect: () => void asRow(r.id, () => editRow(r.task)) }] : []),
+        ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), disabled, onSelect: () => (r.task.withdrawn !== undefined ? approveFor(r.id) : void asRow(r.id, () => runTask(r.task))) }] : []),
         ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled, onSelect: () => askDelete(r.task, true) }] : []),
         openItem(),
       ],
@@ -448,10 +564,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
     const again = () => actions.remove(id, notice.name, other);
     void (other ? asRow(id, again) : again());
   };
+  const changeNotes = edits?.notes(orgId) ?? {};
   const noticeOf = (id: string) => {
     const notice = actions.notices[id];
     const alarm = actions.alarms[id];
-    if (!notice && !alarm) return null;
+    const changed = Object.hasOwn(changeNotes, id) ? changeNotes[id] : undefined;
+    if (!notice && !alarm && !changed) return null;
     return (
       <Fragment key={id}>
         {alarm && (
@@ -459,11 +577,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
             {actionErrorText(alarm.reason)}
           </Banner>
         )}
+        {changed && <EditNoteBanner noticeKey={rowKey(id)} id={id} note={changed} view={editView} onClose={() => edits!.forgetNote(orgId, id)} />}
         {notice && <TaskNoticeBanner noticeKey={rowKey(id)} notice={notice} busy={actions.busy.has(id)} onRetry={() => retryDelete(id, notice)} onCheck={openClaude} onChoose={() => setChoosing(id)} />}
       </Fragment>
     );
   };
-  const noticed = [...new Set([...Object.keys(actions.alarms), ...Object.keys(actions.notices)])];
+  const noticed = [...new Set([...Object.keys(actions.alarms), ...Object.keys(actions.notices), ...Object.keys(changeNotes)])];
   const unsaved = opened ? [] : (data?.own.filter((x) => x.notSaved) ?? []);
   const gone = deleted ?? deletedByCard ?? null;
   const otherMenu = (r: OtherRow) => ({
@@ -533,6 +652,18 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
         detail={
           creation.detail ? (
             creation.detail
+          ) : opened && approving === opened.id && opened.withdrawn !== undefined ? (
+            <ScheduledReapprove
+              key={opened.id}
+              orgId={orgId}
+              task={opened}
+              owner={ownerName(opened.owner)}
+              avatar={avatars[opened.owner]}
+              busy={actions.busy.has(opened.id)}
+              onApprove={(card) => approve(opened, card)}
+              onClose={() => setApproving(null)}
+              onOpenClaude={openClaude}
+            />
           ) : opened ? (
             <ScheduledDetailView
               key={opened.id}
@@ -552,8 +683,12 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
               busy={actions.busy.has(opened.id)}
               notice={noticeOf(opened.id)}
               onPause={() => void actions.pause(opened)}
-              onResume={() => void actions.resume(opened)}
-              onEdit={() => askTime(opened)}
+              onResume={() => (opened.withdrawn !== undefined ? approveFor(opened.id) : void actions.resume(opened))}
+              onApprove={() => approveFor(opened.id)}
+              onWithdraw={() => setWithdrawing({ id: opened.id, name: nameOf(opened) })}
+              onEdit={(edit, task) => editTask(task, edit, 'detail')}
+              focusEdit={focusEdit === opened.id}
+              onEditFocused={() => setFocusEdit(null)}
               starting={actions.starting.has(opened.id)}
               confirmRun={confirming?.id === opened.id ? confirming : null}
               onRun={() => void runTask(opened)}
@@ -701,10 +836,33 @@ export function ScheduledView({ orgId, cosName, chart, onBack, initialOwner = ''
           onOpenClaude={openClaude}
         />
       )}
+      {changing && (
+        <ScheduledForm
+          key={changing.nonce}
+          orgId={orgId}
+          cosName={cosName}
+          chart={chart}
+          start={changing.start}
+          onChange={(values) => edits!.typed(orgId, changing.target, values, changing.rules)}
+          onClose={closeForm}
+          edit={{
+            target: changing.target,
+            rules: changing.rules,
+            send: async (input, summary) => {
+              const { nonce, target, from } = changing;
+              const values = edits!.draft(orgId, target)?.values ?? changing.start;
+              const answer = await edits!.send(orgId, target, values, input, summary, from, () => alive.current && changingNow.current === nonce, editView);
+              if (answer.kind === 'closed' && changingNow.current === nonce) closeForm();
+              return answer;
+            },
+          }}
+        />
+      )}
       {/* Taken out of the tree when done, so that focus can go to the banner. */}
       {deleting && (
         <DeleteTaskDialog name={deleting.name} running={deleting.running} other={deleting.other} busy={actions.busy.has(deleting.id)} onConfirm={() => void confirmDelete()} onCancel={() => setDeleting(null)} />
       )}
+      {withdrawing && <WithdrawTaskDialog name={withdrawing.name} busy={actions.busy.has(withdrawing.id)} onConfirm={() => void confirmWithdraw()} onCancel={() => setWithdrawing(null)} />}
       {choosing !== null && <ScheduledChooseOrg orgId={orgId} onClose={() => setChoosing(null)} onChosen={() => chosen(choosing)} />}
       {adding && (
         <ScheduledAddDialog
