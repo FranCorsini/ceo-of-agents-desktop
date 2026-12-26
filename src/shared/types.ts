@@ -1252,7 +1252,7 @@ export interface CoaApi {
   openPage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<PageOpened>;
   updatePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<PageOpened>;
   placePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number, place: PagePlace | null, visible: boolean): Promise<void>;
-  focusPage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<void>;
+  focusPage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<boolean>;
   closePage(orgId: OrgId, threadId: ThreadId, entryId: string, n: number): Promise<void>;
   /** Opens the stored copy of a file sent with a message in the system's default app. The main process builds the path from the id and name; false when the file is gone or could not be opened. */
   openFile(orgId: OrgId, file: { id: string; name: string }): Promise<boolean>;

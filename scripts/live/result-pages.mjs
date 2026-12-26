@@ -2,9 +2,10 @@
 // `node scripts/live/result-pages.mjs` (about two minutes). No account, no network, temporary folders only. The window takes no
 // focus and is invisible (see the setup file), so it can run while the computer is used; what needs the system's real focus is
 // listed as NOT PROVEN. The native view is read from the main process (its real bounds and visibility). Exit code 1 on any FAIL.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { hostilePage, setup, teardown } from './result-pages-setup.mjs';
+import { hostilePage, orgIdOf, setup, teardown } from './result-pages-setup.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -22,6 +23,8 @@ const indexFile = path.join(hq, 'pages', 'index.html');
 
 /** Notes every call that shows, hides or moves a native view, with its time. */
 async function instrument() {
+  // The app's window, noted while it is the only one: drawing a picture's thumbnail opens a hidden window of its own.
+  await app.evaluate(({ BrowserWindow }) => void (globalThis.__win = BrowserWindow.getAllWindows()[0] ?? null));
   await app.evaluate(({ View }) => {
     const now = () => performance.timeOrigin + performance.now();
     globalThis.__views = [];
@@ -37,8 +40,8 @@ async function instrument() {
 
 /** The page's view as it is now, or null. */
 const view = () =>
-  app.evaluate(({ BrowserWindow }) => {
-    const w = BrowserWindow.getAllWindows()[0];
+  app.evaluate(() => {
+    const w = globalThis.__win;
     const found = w.contentView.children.filter((c) => c.webContents?.getURL().startsWith('coa-preview:'));
     if (found.length === 0) return null;
     const v = found[0];
@@ -47,18 +50,18 @@ const view = () =>
 
 /** Runs code in the page itself (the test's own hand in it; the page's policy does not apply to this). */
 const inPage = (code) =>
-  app.evaluate(async ({ BrowserWindow }, code) => {
-    const v = BrowserWindow.getAllWindows()[0].contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
+  app.evaluate(async (_app, code) => {
+    const v = globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
     return v ? v.webContents.executeJavaScript(code) : null;
   }, code);
 
 const keyInPage = (keyCode, modifiers = []) =>
-  app.evaluate(({ BrowserWindow }, { keyCode, modifiers }) => {
-    const v = BrowserWindow.getAllWindows()[0].contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
+  app.evaluate((_app, { keyCode, modifiers }) => {
+    const v = globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
     for (const type of ['keyDown', 'keyUp']) v.webContents.sendInputEvent({ type, keyCode, modifiers });
   }, { keyCode, modifiers });
 
-const window_ = (fn, arg) => app.evaluate(({ BrowserWindow }, { fn, arg }) => new Function('w', 'arg', `return (${fn})(w, arg)`)(BrowserWindow.getAllWindows()[0], arg), { fn: String(fn), arg });
+const window_ = (fn, arg) => app.evaluate((_app, { fn, arg }) => new Function('w', 'arg', `return (${fn})(w, arg)`)(globalThis.__win, arg), { fn: String(fn), arg });
 
 const emit = (event) => window_((w, e) => w.webContents.send('event', e), event);
 
@@ -223,11 +226,11 @@ const away = async () => {
   await sleep(300);
 };
 const menuClick = (match) =>
-  app.evaluate(({ Menu, BrowserWindow, webContents }, match) => {
+  app.evaluate(({ Menu }, match) => {
     const all = (items) => items.flatMap((i) => [i, ...(i.submenu ? all(i.submenu.items) : [])]);
     const item = all(Menu.getApplicationMenu().items).find((i) => i.accelerator === match.accelerator);
     // As a key press does it: the menu gets the window and the contents that have the keyboard.
-    const w = BrowserWindow.getAllWindows()[0];
+    const w = globalThis.__win;
     const inPage = w.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:') && c.getVisible());
     item.click(undefined, w, inPage?.webContents ?? w.webContents);
   }, match);
@@ -356,8 +359,8 @@ async function sizes() {
 
 /** Samples the view in the main process and the chat's edge in the window, while something moves. */
 async function sampled(name, move) {
-  await app.evaluate(({ BrowserWindow }) => {
-    const w = BrowserWindow.getAllWindows()[0];
+  await app.evaluate(() => {
+    const w = globalThis.__win;
     globalThis.__samples = [];
     globalThis.__sampler = setInterval(() => {
       const v = w.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'));
@@ -459,7 +462,7 @@ async function keyboard() {
 /** Runs a menu item as its key press would with the keyboard in the page: the menu gets the window and the page's contents. */
 async function menuShortcuts() {
   const appZoom = () => window_((w) => w.webContents.getZoomLevel());
-  const pageZoom = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'))?.webContents.getZoomLevel() ?? null);
+  const pageZoom = () => app.evaluate(() => globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:'))?.webContents.getZoomLevel() ?? null);
 
   await reopen();
   for (const [role, accelerator] of [['zoomin', 'CmdOrCtrl+Plus'], ['zoomout', 'CmdOrCtrl+-'], ['resetzoom', 'CmdOrCtrl+0']]) {
@@ -580,10 +583,11 @@ async function versions() {
 
 const full = '.ds-result-full-view';
 const enlargeButton = `.ds-result-preview__actions ${byLabel('Enlarge')}`;
-const fullClose = `${full}__actions ${byLabel('Close')}`;
+const fullExit = `${full}__actions ${byLabel('Exit full screen')}`;
+const fullX = `${full}__actions ${byLabel('Close the result')}`;
 const loads = () => inPage('window.name');
 const layerGone = () => until(async () => (await page.locator(full).count()) === 0);
-/** The page over the whole window, under the header and the page line. */
+/** The page over the whole window, under the header and the page line, inside the 2 px kept for its ring. */
 const isWhole = () =>
   until(async () => {
     const [v, z] = [await view(), await zoom()];
@@ -593,7 +597,7 @@ const isWhole = () =>
     });
     if (!v?.visible || !slot) return null;
     const ok = Math.abs(v.bounds.x - slot.x * z) <= 1 && Math.abs(v.bounds.y - slot.y * z) <= 1 && Math.abs(v.bounds.width - slot.width * z) <= 2 && Math.abs(v.bounds.height - slot.height * z) <= 2;
-    return ok && slot.x === 0 && slot.width === slot.w && slot.y + slot.height === slot.h ? { bounds: v.bounds, slot } : null;
+    return ok && slot.x === 2 && slot.width === slot.w - 4 && slot.y + slot.height === slot.h - 2 ? { bounds: v.bounds, slot } : null;
   });
 /** The layer's own moments, on the clock the main process notes the view's calls with. */
 const watchLayer = () =>
@@ -628,7 +632,7 @@ async function fullScreen() {
   const before = await view();
   const panelBounds = before.bounds;
   // The counter is not empty words: a reload is counted.
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:')).webContents.reload());
+  await app.evaluate(() => globalThis.__win.contentView.children.find((c) => c.webContents?.getURL().startsWith('coa-preview:')).webContents.reload());
   const counted = await until(async () => (await loads()) === '2');
   await reopen();
   await type('typed here');
@@ -651,7 +655,7 @@ async function fullScreen() {
   );
 
   start = await callCount();
-  await page.locator(fullClose).click();
+  await page.locator(fullExit).click();
   await layerGone();
   // The pointer is left over the top bar, where a tooltip would open.
   await away();
@@ -678,7 +682,7 @@ async function fullScreen() {
   await asked();
   await page.keyboard.press('F6');
   const into = await until(async () => (await asked()).some((f) => f.page), 3000);
-  await page.locator(fullClose).focus();
+  await page.locator(fullExit).focus();
   await inPage(`document.getElementById('name').focus()`);
   await keyInPage('F6');
   await sleep(500);
@@ -717,7 +721,7 @@ async function fullScreen() {
   await emit({ type: 'notice', orgId: null, text: 'The price list was saved.' });
   await sleep(700);
   const waits = (await page.locator('.ds-toast-stack .ds-toast').count()) === 0 && (await view()).visible;
-  await page.locator(fullClose).click();
+  await page.locator(fullExit).click();
   await away();
   const toasted = await page.locator('.ds-toast-stack .ds-toast').waitFor({ timeout: 4000 }).then(() => true, () => false);
   check('8. a toast waits for full screen to close', waits && toasted, `held: ${waits}; shown after: ${toasted}`);
@@ -768,9 +772,9 @@ async function fullScreen() {
   check('8. the same with texts 30% longer: nothing wraps or overlaps', l.ok, l.at);
   await page.locator(`${full} .ds-page-line button`).click();
   const updated = await until(async () => (await inPage(`document.querySelector('h1')?.textContent`)) === 'A newer heading' && (await view())?.visible, 8000);
-  check('8. Update stays in full screen with the focus on Close', !!updated && !!(await isWhole()) && (await active()) === 'Close', `focus on "${await active()}"`);
+  check('8. Update stays in full screen with the focus on Exit full screen', !!updated && !!(await isWhole()) && (await active()) === 'Exit full screen', `focus on "${await active()}"`);
   fs.writeFileSync(indexFile, hostilePage('Sign up for the opening'));
-  await page.locator(fullClose).click();
+  await page.locator(fullExit).click();
   await layerGone();
   await away();
   await window_((w) => w.setSize(1280, 820));
@@ -803,6 +807,157 @@ async function fullScreen() {
   await closeResult();
 }
 
+// ---------- full screen: its own exit, and the X ----------
+
+const activeLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.className || document.activeElement?.tagName);
+const onCard = (n) => page.evaluate((n) => !!document.activeElement?.closest(`.result-slot[data-result="${n}"]`), n);
+
+/** Notes, at every frame from now on, whether the side area shows a result. */
+const watchPanel = () =>
+  page.evaluate(() => {
+    window.__panel = { frames: 0, shown: 0 };
+    const tick = () => {
+      // Under the live full screen view the side area still holds the result: only frames from its closing on count.
+      if (!document.querySelector('.ds-result-full-view:not(.is-leaving)')) {
+        window.__panel.frames++;
+        if (document.querySelector('.ds-result-preview__result')) window.__panel.shown++;
+      }
+      window.__panelFrame = requestAnimationFrame(tick);
+    };
+    window.__panelFrame = requestAnimationFrame(tick);
+  });
+const watchedPanel = () => page.evaluate(() => (cancelAnimationFrame(window.__panelFrame), window.__panel));
+
+async function closeFromFullScreen(name, open, n) {
+  await open();
+  await page.locator(enlargeButton).click();
+  await sleep(1000);
+  await watchPanel();
+  await page.locator(fullX).click();
+  await layerGone();
+  await sleep(500);
+  const seen = await watchedPanel();
+  const panel = (await page.locator('.side-panel').isVisible()) && (await page.locator('.ds-result-preview__head').count()) === 0;
+  check(`9. the X in full screen closes ${name}: the panel back, never the result in it, focus on the card`, panel && seen.frames > 0 && seen.shown === 0 && (await onCard(n)) && !(await view()), `panel: ${panel}; frames with the result beside the chat: ${seen.shown} of ${seen.frames}; focus on "${await activeLabel()}"; view ${(await view()) ? 'still there' : 'closed'}`);
+}
+
+async function ringAndSize() {
+  await reopen();
+  const ringed = (s) => page.evaluate((s) => !!document.querySelector(s)?.classList.contains('is-ringed'), s);
+  for (const [where, box, button] of [
+    ['beside the chat', '.ds-result-preview__body', `.ds-result-preview__actions ${byLabel('Close the result')}`],
+    ['in full screen', `${full}__page`, `${full}__actions ${byLabel('Show in Finder')}`],
+  ]) {
+    if (where === 'in full screen') await goFull();
+    await page.locator(button).focus();
+    const before = (await view()).bounds;
+    await page.keyboard.press('F6');
+    const on = await until(() => ringed(box), 3000);
+    const during = (await view()).bounds;
+    await keyInPage('F6');
+    const off = await until(async () => !(await ringed(box)), 3000);
+    const after = (await view()).bounds;
+    check(`9. ${where}: the ring after F6 in, gone after F6 out, the page the same size`, !!on && !!off && sameBounds(before, during) && sameBounds(before, after), `ring in: ${!!on}; gone: ${!!off}; bounds ${before.width}x${before.height}, ${during.width}x${during.height}, ${after.width}x${after.height}`);
+  }
+  await page.locator(fullExit).click();
+  await layerGone();
+  await closeResult();
+}
+
+async function spaceOnExit() {
+  await reopen();
+  await page.locator(enlargeButton).focus();
+  await page.keyboard.press('Enter');
+  await isWhole();
+  const first = await activeLabel();
+  await page.keyboard.press('Space');
+  await layerGone();
+  await sleep(500);
+  check('9. Enlarge on a page, then Space: beside the chat again, the result still open', first === 'Exit full screen' && (await page.locator('.ds-result-preview__head').count()) === 1 && !!(await view()), `first focus "${first}"; then on "${await activeLabel()}"`);
+  await closeResult();
+}
+
+async function enlargedPicture() {
+  await page.getByRole('button', { name: /^Two Bakery/ }).click();
+  await card('Shop front').click();
+  await page.locator(enlargeButton).click();
+  await page.locator('.ds-lightbox').waitFor();
+  await sleep(700);
+  await menuClick({ accelerator: 'CmdOrCtrl+W' });
+  await page.locator('.ds-lightbox').waitFor({ state: 'detached', timeout: 4000 }).catch(() => undefined);
+  await sleep(500);
+  const left = (await page.locator('.ds-lightbox').count()) === 0;
+  check('9. Close tab with an enlarged picture goes back beside the chat, focus on Enlarge', left && (await page.locator('.ds-result-preview__head').count()) === 1 && (await activeLabel()) === 'Enlarge', `picture gone: ${left}; focus on "${await activeLabel()}"`);
+  await closeResult();
+  await page.getByRole('button', { name: /^Corner Shop/ }).click();
+}
+
+/** A header tooltip must leave "There is a new version" and Update in sight at the smallest width. */
+async function tooltipsAndLine() {
+  await window_((w) => w.setSize(960, 600));
+  await sleep(900);
+  fs.writeFileSync(indexFile, hostilePage('Quiet page', false));
+  await reopen();
+  await goFull();
+  fs.writeFileSync(indexFile, hostilePage('A newer heading', false));
+  await until(() => page.locator(`${full} .ds-page-line`).getByText('There is a new version').isVisible(), 8000);
+  const italian = {
+    'Exit full screen': 'Esci dallo schermo intero',
+    'Show in Finder': 'Mostra nel Finder',
+    'Close the result': 'Chiudi il risultato',
+  };
+  for (const language of ['English', 'Italian text put in the page by the check']) {
+    if (language !== 'English')
+      await page.evaluate(() => {
+        const line = document.querySelector('.ds-result-full-view .ds-page-line');
+        line.querySelector('.ds-page-line__isolated').textContent = 'Pagina isolata: senza internet e senza accesso ai tuoi file sul computer';
+        line.querySelector('.ds-page-line__text').textContent = "C'è una nuova versione";
+        line.querySelector('button').textContent = 'Aggiorna';
+      });
+    for (const [label, other] of Object.entries(italian)) {
+      await page.locator(`${full}__actions ${byLabel(label)}`).hover();
+      await sleep(700);
+      const got = await page.evaluate(
+        ({ label, text }) => {
+          const tip = [...document.querySelectorAll('[role="tooltip"]')].find((e) => e.getBoundingClientRect().width > 1);
+          if (!tip) return null;
+          const own = tip.getBoundingClientRect();
+          let box = { left: own.left, width: own.width };
+          if (text) {
+            // The same tooltip with the other words, centred under its button and held in the window.
+            const words = document.createTreeWalker(tip, NodeFilter.SHOW_TEXT).nextNode();
+            words.textContent = text;
+            const width = tip.getBoundingClientRect().width;
+            const button = document.querySelector(`.ds-result-full-view__actions button[aria-label="${label}"]`).getBoundingClientRect();
+            box = { left: Math.min(button.left + button.width / 2 - width / 2, innerWidth - width - 8), width };
+          }
+          const line = document.querySelector('.ds-result-full-view .ds-page-line__version').getBoundingClientRect();
+          return { left: box.left, end: line.right, clear: box.left >= line.right || own.top >= line.bottom };
+        },
+        { label, text: language === 'English' ? null : other },
+      );
+      check(`9. 960 wide, ${language}: the tooltip of ${label} leaves the new version and Update in sight`, !!got?.clear, got ? `tooltip from x ${got.left.toFixed(0)}, the line's words and button end at ${got.end.toFixed(0)}` : 'no tooltip');
+      await away();
+    }
+  }
+  fs.writeFileSync(indexFile, hostilePage('Sign up for the opening'));
+  await page.locator(fullExit).click();
+  await layerGone();
+  await window_((w) => w.setSize(1280, 820));
+  await sleep(900);
+  await closeResult();
+}
+
+async function fullScreenWays() {
+  await closeResult();
+  await closeFromFullScreen('a page', () => openPageResult(), 1);
+  await closeFromFullScreen('a document', () => card('Opening plan').click(), 2);
+  await ringAndSize();
+  await spaceOnExit();
+  await enlargedPicture();
+  await tooltipsAndLine();
+}
+
 const put = (role) =>
   page.evaluate((role) => {
     const el = document.createElement('div');
@@ -815,8 +970,8 @@ const remove = () => page.evaluate(() => document.querySelector('[data-check]')?
 
 /** Page contents and page processes left in the main process. */
 const leftovers = () =>
-  app.evaluate(({ app, BrowserWindow, webContents }) => ({
-    views: BrowserWindow.getAllWindows()[0]?.contentView.children.filter((c) => c.webContents?.getURL().startsWith('coa-preview:')).length ?? 0,
+  app.evaluate(({ app, webContents }) => ({
+    views: globalThis.__win?.contentView.children.filter((c) => c.webContents?.getURL().startsWith('coa-preview:')).length ?? 0,
     contents: webContents.getAllWebContents().filter((c) => c.getURL().startsWith('coa-preview:')).length,
     pids: app.getAppMetrics().map((m) => m.pid),
   }));
@@ -850,13 +1005,23 @@ async function teardownChecks() {
 
 try {
   await instrument();
+  // A picture to enlarge, in the other org: written before that org is first opened.
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  fs.writeFileSync(path.join(ctx.other, 'front.png'), Buffer.from(png, 'base64'));
+  const log = path.join(ctx.userData, 'orgs', orgIdOf(ctx.other), 'cos.jsonl');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, `${JSON.stringify({ id: randomUUID(), kind: 'assistant', author: 'Ada', time: new Date().toISOString(), text: 'The front is ready.\n\n- [Shop front](coa:result/front.png)' })}\n`);
   await page.waitForSelector('.ds-result-card__open', { timeout: 30000 });
   await sleep(1500);
   const opened = await openPageResult();
   const p = opened ? await placed() : { ok: false, detail: 'not visible' };
   check('1. a press on the card opens the page inside the slot', !!opened && p.ok, p.detail);
   const only = process.env.ONLY?.split(',');
-  for (const [key, run] of Object.entries({ sizes, overlays, floatingTimeline, animations, keyboard, menuShortcuts, floods, versions, fullScreen, teardownChecks })) {
+  for (const [key, run] of Object.entries({ sizes, overlays, floatingTimeline, animations, keyboard, menuShortcuts, floods, versions, fullScreen, fullScreenWays, teardownChecks })) {
     if (only && !only.includes(key)) continue;
     try {
       if (key !== 'versions' && !(await view())) await openPageResult();

@@ -123,11 +123,24 @@ const months = ['July', 'August', 'September', 'October', 'November', 'December'
 const wideText = [
   '# Orders by area',
   '',
-  'The table is wider than the text, so it grows on both sides of the column.',
+  'The table is wider than the text, so the column grows with it.',
   '',
   `| Area of the delivery | ${months.join(' | ')} |`,
   `| --- |${months.map(() => ' --- |').join('')}`,
   ...['North and lakes', 'Centre', 'South, coast and islands'].map((area, row) => `| ${area} | ${months.map((_, i) => `€ ${12 + row}.${480 + i * 35}`).join(' | ')} |`),
+  '',
+  'The list is checked again at the end of each month.',
+].join('\n');
+
+/** Twelve columns, more than a narrow window shows: the column grows, then the table scrolls in its box. */
+const twelveText = [
+  '# Orders by area',
+  '',
+  'Every month of the first year, area by area.',
+  '',
+  `| Area | ${[...months, 'April', 'May'].join(' | ')} |`,
+  `| --- |${' --- |'.repeat(months.length + 2)}`,
+  ...Array.from({ length: 13 }, (_, row) => `| Area ${row + 1} of the town | ${Array.from({ length: months.length + 2 }, (_, i) => `€ ${12 + row}.${480 + i * 35}`).join(' | ')} |`),
   '',
   'The list is checked again at the end of each month.',
 ].join('\n');
@@ -147,12 +160,14 @@ function fullScenes(orgId: string, state: (question: string, intro: string, made
     state('Is the sign-up page ready?', 'The sign-up page is ready.', [page], { resultContents: content('v1'), pageOpened: { state: 'ok', id: 1, version: 'v1', blocked: false }, ...patch });
   const draw: Step = { measure: { as: 'stand-in', script: standInPage.replace("'.result-page'", "'.ds-result-full-view .result-page'") } };
   const pageFull = (name: string, s: SceneState, after: Step[]): Scene => scene(name, s, [{ waitFor: '.result-page' }, ...enlarge, { waitFor: '.ds-result-full-view .result-page' }, draw, ...after]);
-  // Reached by keyboard, so the ring is drawn; on a button its tooltip too, which must end above the page.
+  // A button reached by keyboard shows its ring and its tooltip, which must end above the page.
   const ring = (selector: string): Step => ({ focus: { selector } });
   return [
-    scene('document', document(longText), [...enlarge, ring('.ds-result-full-view__scroll'), { scroll: { selector: '.ds-result-full-view__scroll', to: 'top' } }]),
+    scene('document', document(longText), [...enlarge, { scroll: { selector: '.ds-result-full-view__scroll', to: 'top' } }]),
     scene('document-wide-table', document(wideText), enlarge),
-    pageFull('page', site(), [ring('.ds-result-full-view__actions button[aria-label="Close"]')]),
+    { ...scene('document-12-columns', document(twelveText), enlarge), width: 1440 },
+    { ...scene('document-12-columns-960', document(twelveText), enlarge), width: 960 },
+    pageFull('page', site(), [ring('.ds-result-full-view__actions button[aria-label="Exit full screen"]')]),
     pageFull('page-new-version', site({ resultContents: content('v2') }), [ring('.ds-result-full-view .ds-page-line button')]),
     // Stopped while it is in full screen: there is no Enlarge on a page already stopped.
     scene('page-stopped', site(), [{ waitFor: '.result-page' }, ...enlarge, { emit: { type: 'page-stopped', orgId, threadId: 'cos', entryId: 'r', n: 1, reason: 'frozen', hadFocus: true } }, { waitFor: '.ds-result-full-view .ds-empty' }]),

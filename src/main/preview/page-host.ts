@@ -32,7 +32,8 @@ export interface PageHost {
   /** Closes the page shown before, whatever its address. Settles when the new one has loaded; it is still hidden. */
   open(at: ResultAddress): Promise<PageOpened>;
   place(at: ResultAddress, place: unknown, visible: unknown): void;
-  focus(at: ResultAddress): void;
+  /** Gives the page the keyboard; false when it is not placed. */
+  focus(at: ResultAddress): boolean;
   /** The file again, in a new view at the same place. */
   update(at: ResultAddress): Promise<PageOpened>;
   close(at: ResultAddress): void;
@@ -183,7 +184,9 @@ export function createPageHost(d: PageHostDeps): PageHost {
     },
     focus(at) {
       const page = find(at);
-      if (page?.loaded && page.want) page.view.focus();
+      if (!page?.loaded || !page.want) return false;
+      page.view.focus();
+      return true;
     },
     update(at) {
       const page = find(at);

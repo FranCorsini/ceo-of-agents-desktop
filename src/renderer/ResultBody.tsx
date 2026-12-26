@@ -2,13 +2,14 @@
 import { memo, useMemo } from 'react';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { MarkdownBody } from '@ceo-of-agents/design-system';
+import { MarkdownBody, TableScroll } from '@ceo-of-agents/design-system';
 import { resultKey } from '../shared/results';
+import { t } from '../shared/strings';
 import { components } from './Markdown';
 import type { ResultShownContent } from './result-content-store';
 import { ResultPage, type ResultPagePlace } from './ResultPage';
 
-export function ResultBody({ content, title, page, wide }: { content: ResultShownContent; title: string; page?: ResultPagePlace; /** Full screen: a wide table may grow past the column. */ wide?: boolean }) {
+export function ResultBody({ content, title, page, wide }: { content: ResultShownContent; title: string; page?: ResultPagePlace; /** Full screen: the column grows to the widest table. */ wide?: boolean }) {
   switch (content.kind) {
     case 'document':
       return <ResultDocument text={content.text} pictures={content.pictures} wide={wide} />;
@@ -41,6 +42,13 @@ const ResultDocument = memo(function ResultDocument({ text, pictures, wide }: { 
       img({ src, alt }) {
         const url = byPath.get(resultKey(src ?? ''));
         return url ? <img src={url} alt={alt ?? ''} draggable={false} /> : <span>{alt}</span>;
+      },
+      table({ node: _node, ...rest }) {
+        return (
+          <TableScroll label={t('result.tableScrolls')}>
+            <table {...rest} />
+          </TableScroll>
+        );
       },
     };
   }, [pictures]);

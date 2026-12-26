@@ -3,6 +3,7 @@ import type { Dispatch, DecisionRecord, OrgId, OrgSummary, SettingsPatch, TabInf
 import type { ScheduledAddCard } from '../shared/scheduled';
 import type { ScheduledPlanCard } from '../shared/scheduled-plan';
 import { t } from '../shared/strings';
+import { layerInDocument, leaveOpenLightbox } from './open-lightbox';
 import { useUiLanguage } from './ui-language';
 import { requestTimelineToggle } from './timeline-shortcut';
 import { byId } from '../shared/own';
@@ -614,11 +615,15 @@ export function App() {
   // Cmd+W comes from the application menu; the handler always sees the latest state.
   const menuClose = useRef<() => void>(() => undefined);
   menuClose.current = () => {
+    // An enlarged picture is left first, not the chat tab behind it.
+    if (leaveOpenLightbox()) return;
     // Full screen closes, not the chat tab behind it. With "Waiting on you" over it, nothing does.
     if (fullOpen) {
       if (focusOrg === null) resultSide.setFull(false);
       return;
     }
+    // What was just left still fades out: one press undoes one level.
+    if (layerInDocument()) return;
     // With Settings open, Cmd+W closes it (like a preferences window) and leaves the tabs alone.
     if (settingsOpen) {
       setSettingsOpen(false);

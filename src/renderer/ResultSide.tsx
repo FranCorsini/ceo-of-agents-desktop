@@ -7,15 +7,16 @@ import { t } from '../shared/strings';
 import type { PictureView, ResultView } from '../shared/types';
 import { api } from './api';
 import { numberedName, pictureSet, saveCopy, type PictureToast } from './AnswerPictures';
-import { ImageLightbox, type LightboxItem } from './ImageLightbox';
+import { KeptImageLightbox, type LightboxItem } from './ImageLightbox';
 import { currentAnswer, fullPicture, loadFullPicture, usePictureAnswer, usePicturesVersion, type PictureAnswer } from './picture-store';
 import { isWindows } from './platform';
 import { changedText, resultMeta, revealLabel } from './result-logic';
 import { loadResult, resultKeyOf, useResultContent } from './result-content-store';
 import { whenFullViewGone } from './result-full';
-import { carryHeading, holdHeading } from './result-reading';
+import { carryHeading, holdHeading, keepHeading } from './result-reading';
 import { markResultClosed, markResultSeen } from './result-seen';
 import { useResultPage } from './result-page';
+import type { ResultAddress } from './result-panel';
 import { ResultBody, ResultPicture } from './ResultBody';
 import { ResultFull, type ResultFullShown } from './ResultFull';
 import type { ResultSideState, SideTarget } from './result-side-state';
@@ -39,7 +40,7 @@ export interface ResultSideProps {
 }
 
 /** What one kind of thing puts in the preview. */
-type Shown = Pick<ResultPreviewProps, 'title' | 'meta' | 'status' | 'loadingLabel' | 'message' | 'notice' | 'pager' | 'children' | 'bodyLayout'> & { actions: ReactNode };
+type Shown = Pick<ResultPreviewProps, 'title' | 'meta' | 'status' | 'loadingLabel' | 'message' | 'notice' | 'pager' | 'children' | 'bodyLayout' | 'pageFocused'> & { actions: ReactNode };
 
 function Action({ label, icon, onClick, buttonRef, placement }: { label: string; icon: IconName; onClick(): void; buttonRef?: React.Ref<HTMLButtonElement>; /** In full screen tooltips open downwards: nothing the app draws can sit on a page. */ placement?: 'bottom' }) {
   return (
@@ -51,6 +52,14 @@ function Action({ label, icon, onClick, buttonRef, placement }: { label: string;
   );
 }
 
+/** An enlarged picture of a result: back to the side area first, the X closes the result. */
+const enlargedResult = () => ({
+  className: 'result-lightbox',
+  exitLabel: t('result.exitFull'),
+  exitShortcut: 'Esc',
+  closeLabel: t('result.close'),
+});
+
 const without = (o: SideTarget | null, kind: SideTarget['kind']) => (o?.kind === kind ? o : null);
 
 export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast, onFocusLost, onTitle, covered = false }: ResultSideProps) {
@@ -59,7 +68,7 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
   const body = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const file = useRef<{ orgId: string; fileId?: string }>({ orgId: '' });
-  // Close and Escape: the file does not open by itself again.
+  // The X, and Escape beside the chat: the file does not open by itself again.
   const close = () => {
     const { orgId, fileId } = file.current;
     if (orgId && fileId) markResultClosed(orgId, fileId);
@@ -73,8 +82,8 @@ export function ResultSide({ side, panel, waitingCount, cosName, onAsk, onToast,
   const leaveFull = useRef(setFull);
   leaveFull.current = setFull;
   useEffect(() => () => leaveFull.current(false), []);
-  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered, full, setFull });
-  const picture = usePictureShown(without(target, 'picture') as Extract<SideTarget, { kind: 'picture' }> | null, { side, onToast, closeButton });
+  const result = useResultShown(without(target, 'result') as Extract<SideTarget, { kind: 'result' }> | null, { body, titleRef: title, cosName, onAsk, closeButton, close, covered, full, setFull, tab: open?.tab ?? 'result', hidden: !!open?.hidden });
+  const picture = usePictureShown(without(target, 'picture') as Extract<SideTarget, { kind: 'picture' }> | null, { side, onToast, closeButton, close });
   const one = target?.kind === 'picture' ? picture : result;
   const shown = one.shown;
   file.current = { orgId: target ? (target.kind === 'result' ? target.address.orgId : target.at.orgId) : '', fileId: one.fileId };
@@ -132,6 +141,9 @@ function useResultShown(
     closeButton: ReactNode;
     close(): void;
     covered: boolean;
+    /** What the side area shows, and whether the top bar hides it. */
+    tab: 'panel' | 'result';
+    hidden: boolean;
     full: boolean;
     setFull(full: boolean): void;
   },
@@ -162,14 +174,35 @@ function useResultShown(
   const isPage = content?.kind === 'page';
   // Where the keyboard was in the header, for F6 back from the page.
   const before = useRef<HTMLElement | null>(null);
+  // The ring around the page: while the native page has the keyboard and got it from the keyboard.
+  const [pageFocused, setPageFocused] = useState(false);
+  const asked = useRef(0);
+  const dropRing = useCallback(() => {
+    asked.current++;
+    setPageFocused(false);
+  }, []);
+  const toPage = useCallback(
+    (to: ResultAddress) => {
+      const mine = ++asked.current;
+      void api()
+        .focusPage(to.orgId, to.threadId, to.entryId, to.n)
+        ?.then((gave) => {
+          if (gave && mine === asked.current) setPageFocused(true);
+        })
+        .catch(() => undefined);
+    },
+    [],
+  );
   const page = useResultPage(isPage ? (target?.address ?? null) : null, (key) => {
+    dropRing();
     // From a page, Escape leaves only full screen: the result stays open.
     if (key === 'Escape') return full ? setFull(false) : o.close();
     const last = before.current?.isConnected ? before.current : full ? null : o.titleRef.current;
     last?.focus();
     if (last && document.activeElement === last) return;
-    const close = full ? `.ds-result-full-view__actions button[aria-label="${t('images.lightbox.close')}"]` : `.ds-result-preview__actions button[aria-label="${t('result.close')}"]`;
-    document.querySelector<HTMLElement>(close)?.focus();
+    // With no earlier place: Exit full screen there, never the X; beside the chat, the X.
+    const home = full ? `.ds-result-full-view__actions button[aria-label="${t('result.exitFull')}"]` : `.ds-result-preview__actions button[aria-label="${t('result.close')}"]`;
+    document.querySelector<HTMLElement>(home)?.focus();
   });
   const pageReady = page.phase === 'ok';
   const at = target?.address;
@@ -182,16 +215,16 @@ function useResultShown(
       const inside = full ? from === document.body || from.closest?.('.ds-result-full-view') : from.closest?.('.ds-result-preview') && !from.closest('.ds-result-preview__panel');
       if (!inside) return;
       e.preventDefault();
-      // The page's box is not a place of the header: coming back from it goes to Close.
+      // The page's box is not a place of the header: coming back from it goes to the header's own place.
       before.current = from === document.body || from === fullBody.current ? null : (from as HTMLElement);
-      void api().focusPage(at.orgId, at.threadId, at.entryId, at.n)?.catch(() => undefined);
+      toPage(at);
     };
     // Tab reaches the page too: its box passes the keyboard on.
     const onBox = (e: FocusEvent) => {
       const from = e.relatedTarget as HTMLElement | null;
       if (e.target !== fullBody.current || !from?.closest('.ds-result-full-view')) return;
       before.current = from;
-      void api().focusPage(at.orgId, at.threadId, at.entryId, at.n)?.catch(() => undefined);
+      toPage(at);
     };
     window.addEventListener('keydown', onKey);
     if (full) document.addEventListener('focusin', onBox);
@@ -199,7 +232,14 @@ function useResultShown(
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onBox);
     };
-  }, [at, pageReady, full]);
+  }, [at, pageReady, full, toPage]);
+  // The ring goes when the keyboard comes back to the window, and with whatever changes the page's place or life.
+  useEffect(() => {
+    window.addEventListener('focus', dropRing);
+    return () => window.removeEventListener('focus', dropRing);
+  }, [dropRing]);
+  const pageKey = target ? resultKeyOf(target.address) : '';
+  useLayoutEffect(dropRing, [dropRing, pageKey, page.phase, full, o.covered, o.tab, o.hidden]);
   const bodyEl = o.body;
   const stoppedFocus = page.phase === 'stopped' && page.hadFocus;
   useEffect(() => {
@@ -217,6 +257,27 @@ function useResultShown(
     const [from, to] = full ? [bodyEl.current, fullBody.current] : [fullBody.current, bodyEl.current];
     if (!isPage && from && to) carryHeading(from, to);
   }, [full, isPage, bodyEl]);
+  // Over the whole window a resized document keeps its heading at the top. Declared after what puts the reader somewhere
+  // (new content, going in): the place is noted from there.
+  const reading = useRef<{ box: HTMLElement; keep: ReturnType<typeof keepHeading> } | null>(null);
+  const noted = useRef(content);
+  useLayoutEffect(() => {
+    const box = full && !isPage ? fullBody.current : null;
+    if (reading.current && reading.current.box !== box) {
+      reading.current.keep.stop();
+      reading.current = null;
+    }
+    if (box && !reading.current) reading.current = { box, keep: keepHeading(box) };
+    else if (noted.current !== content) reading.current?.keep.note();
+    noted.current = content;
+  });
+  useEffect(
+    () => () => {
+      reading.current?.keep.stop();
+      reading.current = null;
+    },
+    [],
+  );
   // Escape with the keyboard fallen on the body, which the view does not hear.
   useEffect(() => {
     if (!full) return;
@@ -233,11 +294,16 @@ function useResultShown(
   const enlarge = useRef<HTMLButtonElement>(null);
   // A picture keeps the lightbox: the answer's pictures and a picture result alike.
   const [zoomed, setZoomed] = useState<string | null>(null);
+  // Another result, or a picture that is no longer one: it is not enlarged any more.
+  const unzoom = !!zoomed && (zoomed !== pageKey || content?.kind !== 'picture');
+  useEffect(() => {
+    if (unzoom) setZoomed(null);
+  }, [unzoom]);
   const fullView = (fullShown: ResultFullShown | null) => (
-    <ResultFull open={full} shown={fullShown} onClose={() => setFull(false)} bodyRef={fullBody} returnFocus={enlarge} fallbackFocus={o.titleRef} />
+    <ResultFull open={full} shown={fullShown} onExit={() => setFull(false)} onClose={o.close} bodyRef={fullBody} returnFocus={enlarge} fallbackFocus={o.titleRef} />
   );
-  // One shape with and without a target: the view stays mounted while it fades out.
-  if (!target) return { shown: null, full: <>{false}{fullView(null)}</> };
+  // One shape with and without a target: what is over the window stays mounted while it fades out.
+  if (!target) return { shown: null, full: <><KeptImageLightbox shown={null} />{fullView(null)}</> };
 
   const { address, about } = target;
   const view: ResultView | undefined = read ?? about?.view;
@@ -280,8 +346,13 @@ function useResultShown(
   }
   const there = !gone && !!view && view.state !== 'missing' && view.state !== 'outside';
   const newVersion = isPage && !gone && page.phase === 'ok' && !!page.version && content.version !== page.version;
-  const update = () => {
+  const loadAgain = () => {
+    // The new page starts without the keyboard: the load may be over within one commit.
+    dropRing();
     page.update();
+  };
+  const update = () => {
+    loadAgain();
     // The button goes with the line: the keyboard stays in the header.
     o.titleRef.current?.focus();
   };
@@ -317,6 +388,7 @@ function useResultShown(
         goneNotice
       ),
     bodyLayout: view?.kind === 'page' ? 'fill' : 'column',
+    pageFocused: pageFocused && !full && page.phase === 'ok',
     pager: undefined,
     actions: (
       <>
@@ -332,17 +404,28 @@ function useResultShown(
     shown,
     full: (
       <>
-        {picture && (
-          <ImageLightbox
-            items={[{ src: picture.dataUrl, label: heading, name: heading, width: picture.width, height: picture.height }]}
-            index={0}
-            open={zoomed === resultKeyOf(address)}
-            onIndex={() => undefined}
-            onClose={() => setZoomed(null)}
-            fallbackFocus={enlarge}
-            zoom={{ inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') }}
-          />
-        )}
+        <KeptImageLightbox
+          shown={
+            picture
+              ? {
+                  items: [{ src: picture.dataUrl, label: heading, name: heading, width: picture.width, height: picture.height }],
+                  index: 0,
+                  open: zoomed === resultKeyOf(address),
+                  onIndex: () => undefined,
+                  onExit: () => setZoomed(null),
+                  onClose: () => {
+                    setZoomed(null);
+                    o.close();
+                  },
+                  ...enlargedResult(),
+                  fallbackFocus: enlarge,
+                  zoom: { inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') },
+                  // As in the panel: not once the file is gone.
+                  actions: there ? [{ id: 'reveal', label: revealLabel(isWindows()), icon: 'folder-open', onClick: call('revealResult') }] : [],
+                }
+              : null
+          }
+        />
         {fullView(
           picture
             ? null
@@ -357,7 +440,8 @@ function useResultShown(
                 content,
                 pageReady,
                 newVersion,
-                onUpdate: page.update,
+                onUpdate: loadAgain,
+                pageFocused: pageFocused && full && page.phase === 'ok',
               },
         )}
       </>
@@ -381,7 +465,7 @@ export const resetResultPictures = (): void => snapshots.clear();
 
 function usePictureShown(
   target: Extract<SideTarget, { kind: 'picture' }> | null,
-  o: { side: ResultSideState; onToast: ResultSideProps['onToast']; closeButton: ReactNode },
+  o: { side: ResultSideState; onToast: ResultSideProps['onToast']; closeButton: ReactNode; close(): void },
 ): { shown: Shown | null; full: ReactNode; fileId?: string } {
   const version = usePicturesVersion();
   const at: PictureAnswer = target ? currentAnswer(target.at) : { orgId: '', threadId: 'cos', entryId: '' };
@@ -413,7 +497,12 @@ function usePictureShown(
   const [full, setFull] = useState(false);
   const [dark, setDark] = useState<Record<string, boolean>>({});
   useEffect(() => setFull(false), [orgId, entryId]);
-  if (!target) return { shown: null, full: null };
+  // The picture is gone, or another thing is shown: it is not enlarged any more.
+  const gone = full && !(target && shown);
+  useEffect(() => {
+    if (gone) setFull(false);
+  }, [gone]);
+  if (!target) return { shown: null, full: <KeptImageLightbox shown={null} /> };
 
   const view = shown?.view;
   const name = view ? numberedName(view) : '';
@@ -484,23 +573,33 @@ function usePictureShown(
       children: view ? <ResultPicture src={src} alt={name} width={view.width} height={view.height} description={view.alt || undefined} backing={backing} /> : null,
     },
     full: (
-      <ImageLightbox
-        items={items}
-        index={snapshot?.index ?? 0}
-        open={full && !!view}
-        onIndex={(i) => snapshot?.items[i] && showPicture(at, snapshot.items[i].key)}
-        onClose={() => setFull(false)}
-        fallbackFocus={enlarge}
-        getLabel={(n) => (items.length > 1 ? t('pictures.dialog', { name: items[n - 1]?.name ?? '', n, total: items.length }) : (items[n - 1]?.name ?? ''))}
-        zoom={{ inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') }}
-        backing={{ lightLabel: t('pictures.onLight'), darkLabel: t('pictures.onDark') }}
-        actions={
-          view && save && reveal
-            ? [
-                { id: 'save', label: t('pictures.save'), icon: 'download', onClick: save },
-                { id: 'reveal', label: revealName, icon: 'folder-open', disabled: !view.hasFile, disabledReason: t('pictures.fileGone'), onClick: reveal },
-              ]
-            : []
+      <KeptImageLightbox
+        shown={
+          snapshot
+            ? {
+                items,
+                index: snapshot.index,
+                open: full && !!view,
+                onIndex: (i) => snapshot.items[i] && showPicture(at, snapshot.items[i].key),
+                onExit: () => setFull(false),
+                onClose: () => {
+                  setFull(false);
+                  o.close();
+                },
+                ...enlargedResult(),
+                fallbackFocus: enlarge,
+                getLabel: (n) => (items.length > 1 ? t('pictures.dialog', { name: items[n - 1]?.name ?? '', n, total: items.length }) : (items[n - 1]?.name ?? '')),
+                zoom: { inLabel: t('pictures.zoomIn'), fitLabel: t('pictures.zoomFit') },
+                backing: { lightLabel: t('pictures.onLight'), darkLabel: t('pictures.onDark') },
+                actions:
+                  view && save && reveal
+                    ? [
+                        { id: 'save', label: t('pictures.save'), icon: 'download', onClick: save },
+                        { id: 'reveal', label: revealName, icon: 'folder-open', disabled: !view.hasFile, disabledReason: t('pictures.fileGone'), onClick: reveal },
+                      ]
+                    : [],
+              }
+            : null
         }
       />
     ),

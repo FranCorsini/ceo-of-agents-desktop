@@ -243,12 +243,12 @@ describe('Enlarge', () => {
 });
 
 describe('a document in full screen', () => {
-  it('has its title, meta and actions, a Close that shows its key, and the focus on the text', async () => {
+  it('has its title, meta and four buttons, Exit full screen first and the X last, and the focus on the text', async () => {
     await openFull();
     expect(full()!.getAttribute('aria-modal')).toBe('true');
     expect(q('.ds-result-full-view__title')!.textContent).toBe('Launch plan');
     expect(q('.ds-result-full-view__meta')!.textContent).toContain('Document');
-    expect(fullButtons()).toEqual([t('result.openApp'), expect.stringMatching(/^Show in /), t('images.lightbox.close')]);
+    expect(fullButtons()).toEqual([t('result.exitFull'), t('result.openApp'), expect.stringMatching(/^Show in /), t('result.close')]);
     expect(document.activeElement).toBe(q('.ds-result-full-view__scroll'));
     expect(q('.ds-result-full-view__column .ds-markdown--wide-tables, .ds-result-full-view__column [class*="wide"]')).not.toBeNull();
     expect(q('.ds-result-full-view__head')!.className).not.toContain('has-window-inset');
@@ -263,9 +263,9 @@ describe('a document in full screen', () => {
     expect(q('.ds-result-full-view__head')!.className).toContain('has-window-inset');
   });
 
-  it.each(['Escape in the view', 'Close', 'Escape with the focus on the body'] as const)('closes on %s: the result stays open, focus on Enlarge, the file not marked closed', async (how) => {
+  it.each(['Escape in the view', 'Exit full screen', 'Escape with the focus on the body'] as const)('leaves on %s: the result stays open, focus on Enlarge, the file not marked closed', async (how) => {
     await openFull();
-    if (how === 'Close') await click(fullButton(t('images.lightbox.close')));
+    if (how === 'Exit full screen') await click(fullButton(t('result.exitFull')));
     else {
       if (how !== 'Escape in the view') (document.activeElement as HTMLElement).blur();
       await press(how === 'Escape in the view' ? document.activeElement! : document.body, 'Escape');
@@ -324,14 +324,14 @@ describe('a page in full screen', () => {
       () => {
         // Still fading in: hidden, never a size on the way.
         expect(places()).toEqual([null]);
-        expect(document.activeElement).toBe(fullButton(t('images.lightbox.close')));
+        expect(document.activeElement).toBe(fullButton(t('result.exitFull')));
       },
     );
     await faded();
     expect(places()).toEqual([null, WHOLE]);
     calls.length = 0;
     await midFade(
-      () => fullButton(t('images.lightbox.close')).click(),
+      () => fullButton(t('result.exitFull')).click(),
       () => {
         expect(places()).toEqual([null]);
         expect(layer()).not.toBeNull();
@@ -349,11 +349,11 @@ describe('a page in full screen', () => {
     answers.openPage = () => ({ state: 'ok', id: 1, version: 'v1', blocked: true });
     await openFull();
     expect(q('.ds-result-full-view .ds-page-line')!.textContent).toBe(t('result.isolated'));
-    expect(fullButtons()).toEqual([expect.stringMatching(/^Show in /), t('images.lightbox.close')]);
+    expect(fullButtons()).toEqual([t('result.exitFull'), expect.stringMatching(/^Show in /), t('result.close')]);
     expect(full()!.textContent).not.toContain(t('result.error.blocked'));
   });
 
-  it('shows the new version in the line; Update stays in full screen with the focus on Close', async () => {
+  it('shows the new version in the line; Update stays in full screen with the focus on Exit full screen', async () => {
     asPage();
     await openFull();
     contents[1] = { ...PAGE, version: 'v2' } as ResultContent;
@@ -364,7 +364,7 @@ describe('a page in full screen', () => {
     await settle();
     expect(named('updatePage')).toHaveLength(1);
     expect(full()).not.toBeNull();
-    expect(document.activeElement).toBe(fullButton(t('images.lightbox.close')));
+    expect(document.activeElement).toBe(fullButton(t('result.exitFull')));
     expect(q('.ds-result-full-view .ds-page-line')!.textContent).toBe(t('result.isolated'));
     expect(places().at(-1)).toEqual(WHOLE);
     expect(named('openPage')).toHaveLength(1);
@@ -403,7 +403,7 @@ describe('a page in full screen', () => {
     show.focus();
     await press(show, 'F6');
     expect(named('focusPage')).toHaveLength(1);
-    fullButton(t('images.lightbox.close')).focus();
+    fullButton(t('result.exitFull')).focus();
     await emit({ type: 'page-key', ...address, key: 'F6' });
     expect(document.activeElement).toBe(show);
     await act(async () => q<HTMLElement>('.ds-result-full-view__page')!.focus());
@@ -411,7 +411,7 @@ describe('a page in full screen', () => {
     // F6 with the keyboard on the page's box, or fallen on the body: back to the header afterwards.
     await press(q('.ds-result-full-view__page')!, 'F6');
     await emit({ type: 'page-key', ...address, key: 'F6' });
-    expect(document.activeElement).toBe(fullButton(t('images.lightbox.close')));
+    expect(document.activeElement).toBe(fullButton(t('result.exitFull')));
     (document.activeElement as HTMLElement).blur();
     await press(document.body, 'F6');
     expect(named('focusPage')).toHaveLength(4);
@@ -582,5 +582,159 @@ describe('what closes full screen, and what waits for it', () => {
     await press(full()!, 'Escape');
     await faded();
     expect(all('.ds-toast').map((e) => e.textContent)).toEqual([expect.stringContaining('Nina')]);
+  });
+});
+
+describe('the X in full screen', () => {
+  const asDocument = () => {
+    results = [view(1, 'Launch plan', { fileId: 'f1' }), view(2, 'Price list')];
+  };
+  it.each(['document', 'page'] as const)('closes the result of a %s: the panel at once, the card focused only once the layer is gone', async (kind) => {
+    if (kind === 'page') asPage();
+    else asDocument();
+    await open();
+    const card = cardButton(0);
+    card.focus();
+    await click(card);
+    enlarge()!.focus();
+    await goFull();
+    // Every state of the side area from the press on.
+    const seen: boolean[] = [];
+    const watch = new MutationObserver(() => seen.push(!!q('.ds-result-preview__result') || isPreview()));
+    watch.observe(aside(), { subtree: true, childList: true, attributes: true });
+    await act(async () => void fullButton(t('result.close')).click());
+    expect(isPreview()).toBe(false);
+    expect(q('.ds-result-preview__result')).toBeNull();
+    // Fading out with what it showed.
+    expect(layer()).not.toBeNull();
+    expect(q('.ds-result-full-view__title')!.textContent).toBe(kind === 'page' ? 'Site' : 'Launch plan');
+    expect(document.activeElement).not.toBe(card);
+    await faded();
+    watch.disconnect();
+    expect(seen).not.toContain(true);
+    expect(layer()).toBeNull();
+    expect(document.activeElement).toBe(card);
+    expect(localStorage.getItem('coa.resultClosed.o1')).toContain('f1');
+    // The card opens it again, beside the chat.
+    await click(card);
+    expect(isPreview()).toBe(true);
+    expect(layer()).toBeNull();
+  });
+
+  it('gives the focus to the composer when what opened the result is gone', async () => {
+    await openFull();
+    all('.result-slot, [data-entry-id]').forEach((e) => e.querySelectorAll('button.ds-result-card__open').forEach((b) => b.remove()));
+    await click(fullButton(t('result.close')));
+    await faded();
+    expect(layer()).toBeNull();
+    expect(document.activeElement).toBe(q('.thread textarea'));
+  });
+
+  it('Close tab leaves full screen once, with the focus on Enlarge', async () => {
+    await openFull();
+    await menu('close-tab');
+    expect(layer()).toBeNull();
+    expect(isPreview()).toBe(true);
+    expect(document.activeElement).toBe(enlarge());
+  });
+});
+
+describe('the ring', () => {
+  const ringed = (sel: string) => q(sel)!.classList.contains('is-ringed');
+  const PAGE_BOX = '.ds-result-full-view__page';
+  const PANEL_BOX = '.ds-result-preview__body';
+  const show = () => (fullButton(t('skills.reveal.mac')) ?? fullButton(t('skills.reveal.win')))!;
+  const panelShow = () => all<HTMLButtonElement>('.ds-result-preview__actions button')[1];
+  const windowFocus = async () => {
+    await act(async () => void window.dispatchEvent(new FocusEvent('focus')));
+    await settle();
+  };
+
+  it('is not around a document the app gave the focus to, and is once Tab brought it there', async () => {
+    await openFull();
+    const text = q<HTMLElement>('.ds-result-full-view__scroll')!;
+    expect(ringed('.ds-result-full-view__scroll')).toBe(false);
+    await press(text, ' ');
+    expect(ringed('.ds-result-full-view__scroll')).toBe(false);
+    await act(async () => fullButton(t('result.exitFull')).focus());
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+      text.focus();
+    });
+    expect(ringed('.ds-result-full-view__scroll')).toBe(true);
+  });
+
+  it('is around a page after F6 or Tab, until the keyboard is back', async () => {
+    asPage();
+    answers.focusPage = () => true;
+    await openFull();
+    expect(ringed(PAGE_BOX)).toBe(false);
+    await press(show(), 'F6');
+    expect(ringed(PAGE_BOX)).toBe(true);
+    await emit({ type: 'page-key', ...address, key: 'F6' });
+    expect(ringed(PAGE_BOX)).toBe(false);
+    await press(show(), 'F6');
+    await windowFocus();
+    expect(ringed(PAGE_BOX)).toBe(false);
+    show().focus();
+    await act(async () => q<HTMLElement>(PAGE_BOX)!.focus());
+    await settle();
+    expect(ringed(PAGE_BOX)).toBe(true);
+    // Out of the page and on to the header: neither the app's ring nor the package's stays.
+    await emit({ type: 'page-key', ...address, key: 'F6' });
+    expect(document.activeElement).toBe(show());
+    expect(ringed(PAGE_BOX)).toBe(false);
+  });
+
+  it('is not drawn when the page did not take the keyboard, nor after a click', async () => {
+    asPage();
+    answers.focusPage = () => false;
+    await openFull();
+    await press(show(), 'F6');
+    expect(ringed(PAGE_BOX)).toBe(false);
+    await click(q(PAGE_BOX)!);
+    expect(ringed(PAGE_BOX)).toBe(false);
+  });
+
+  it('goes when the page stops or is updated, and when full screen opens or closes; in the panel too', async () => {
+    asPage();
+    answers.focusPage = () => true;
+    await open();
+    await press(panelShow(), 'F6');
+    expect(ringed(PANEL_BOX)).toBe(true);
+    await goFull();
+    expect(ringed(PAGE_BOX)).toBe(false);
+    await press(show(), 'F6');
+    await emit({ type: 'page-key', ...address, key: 'Escape' });
+    await faded();
+    expect(ringed(PANEL_BOX)).toBe(false);
+    await press(panelShow(), 'F6');
+    contents[1] = { ...PAGE, version: 'v2' } as ResultContent;
+    await changed();
+    await click(q<HTMLButtonElement>('.ds-result-preview .ds-page-line button')!);
+    expect(ringed(PANEL_BOX)).toBe(false);
+    await press(panelShow(), 'F6');
+    expect(ringed(PANEL_BOX)).toBe(true);
+    await emit({ type: 'page-stopped', ...address, reason: 'frozen', hadFocus: true });
+    expect(ringed(PANEL_BOX)).toBe(false);
+  });
+});
+
+describe('a table', () => {
+  const TABLE = '| A | B |\n| --- | --- |\n| 1 | 2 |';
+  it('of a document is in the scrolling box, beside the chat and in full screen', async () => {
+    contents[1] = doc(TABLE);
+    await open();
+    expect(q('.ds-result-preview__body .ds-table-scroll table')).not.toBeNull();
+    expect(q('.ds-result-preview__body table')!.hasAttribute('node')).toBe(false);
+    await goFull();
+    expect(q('.ds-result-full-view .ds-markdown--wide-tables .ds-table-scroll table')).not.toBeNull();
+  });
+
+  it('of a chat message is not', async () => {
+    entries.o1 = [at('r', 'assistant', TABLE)];
+    await start();
+    expect(q('table')).not.toBeNull();
+    expect(q('.ds-table-scroll')).toBeNull();
   });
 });

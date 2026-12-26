@@ -115,11 +115,11 @@ describe('where the page goes', () => {
 
   it('gives the keyboard back to the app when it hides a page that had it, and takes it only when shown', async () => {
     await host.open(at);
-    host.focus(at);
+    expect(host.focus(at)).toBe(false);
     expect(last().focusCalls).toBe(0);
     host.place(at, PLACE, true);
     expect(focusApp).not.toHaveBeenCalled();
-    host.focus(at);
+    expect(host.focus(at)).toBe(true);
     expect(last().focusCalls).toBe(1);
     last().focused = true;
     host.hide();
