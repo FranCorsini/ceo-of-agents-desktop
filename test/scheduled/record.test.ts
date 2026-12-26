@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { classify } from '../../src/main/hq/watch';
 import { approvedFile, putApproval, readApprovals, type Approval } from '../../src/main/scheduled/approved';
-import { freeSlug, MAX_RECORD_BYTES, orgTasksOf, readRecords, setRecordState, updateRecord, writeNewRecord, type NewRecord } from '../../src/main/scheduled/record';
+import { freeSlug, MAX_RECORD_BYTES, orgTasksOf, parseRecord, readRecords, setRecordState, updateRecord, writeNewRecord, type NewRecord } from '../../src/main/scheduled/record';
 import { SCHEDULED_LIST_URL, taskIdOfLink, taskPage } from '../../src/shared/scheduled-rules';
 import { recordWhen } from '../../src/shared/scheduled-when';
 
@@ -193,6 +193,29 @@ describe('writing a record', () => {
   });
 });
 
+describe('what a change of a task writes', () => {
+  const change = { id: 'a', approved: '2027-02-01', approval: 'approved in the app', instructions: 'Do it.' };
+  const at = () => path.join(folder(), 'a.md');
+
+  it('takes a name and the places, keeping the line endings', () => {
+    put('a.md', record('a', 'reads: issues\n').replace(/\n/g, '\r\n'));
+    expect(updateRecord(hq, 'a', { ...change, name: 'New name', reads: 'none', updates: 'see the instructions', owner: 'cos' })).toBe(true);
+    expect(readRecords(hq).tasks[0]).toMatchObject({ name: 'New name', reads: 'none', updates: 'see the instructions', owner: 'cos' });
+    expect(fs.readFileSync(at(), 'utf8').replace(/\r\n/g, '')).not.toContain('\n');
+  });
+
+  it.each([
+    ['a name that reads back as none', { name: 'Unnamed task' }],
+    ['a value that would be cut', { reads: 'x'.repeat(501) }],
+    ['a value that would be cleaned', { updates: 'a\nb' }],
+  ])('writes nothing with %s', (_name, value) => {
+    put('a.md', record('a'));
+    const before = fs.readFileSync(at(), 'utf8');
+    expect(updateRecord(hq, 'a', { ...change, ...value })).toBe(false);
+    expect(fs.readFileSync(at(), 'utf8')).toBe(before);
+  });
+});
+
 describe('the approvals', () => {
   const approval: Approval = { id: 'a', slug: 'a', owner: 'cos', approvedOn: '2027-03-01', account: 'a'.repeat(64), instructionsHash: 'b'.repeat(64), textHash: 'c'.repeat(64), connectors: [] };
 
@@ -235,5 +258,16 @@ describe('links and changes on disk', () => {
   it('watches the records', () => {
     for (const p of ['company/scheduled', 'company/scheduled/a.md', 'company\\scheduled\\a.md']) expect(classify(p)).toBe('scheduled');
     expect(classify('company/scheduled.md')).toBeNull();
+  });
+});
+
+describe('a withdrawn approval', () => {
+  const read = (approval: string) => parseRecord('a', `---\nschema: scheduled/1\ntask_id: trig_1\nstatus: paused\napproved: 2027-03-01\n${approval}---\n\n## Instructions\n\nDo it.\n`)!;
+  it('is read from the exact form; one with no readable day still counts', () => {
+    expect(read('approval: withdrawn 2027-03-09\n')).toMatchObject({ withdrawn: '2027-03-09', approved: '2027-03-01' });
+    for (const value of ['withdrawn', 'withdrawn 2027-02-30', 'withdrawn yesterday', 'withdrawn 2027-03-09 by me']) expect(read(`approval: ${value}\n`).withdrawn, value).toBe('');
+  });
+  it('is nothing for any other value, or none', () => {
+    for (const line of ['', 'approval: added in the app\n', 'approval: not withdrawn\n', 'approval: 3\n']) expect(read(line), line).not.toHaveProperty('withdrawn');
   });
 });
