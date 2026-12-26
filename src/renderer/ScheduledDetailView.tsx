@@ -2,7 +2,7 @@
 // on the task itself are the view's (`scheduled-actions.tsx`). Every text of the task is data: plain text, never markdown or a link of its own.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Banner, ConfirmBar, FactList, RunRow, ScheduledDetail, SkeletonGroup, Skeleton, type RunDetail, type RunLink } from '@ceo-of-agents/design-system';
-import type { AddError, ScheduledProblem, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
+import type { AddError, ScheduledOwnTask, ScheduledProblem, ScheduledTaskView, ScheduledTaskViewResult, ScheduledViewData } from '../shared/scheduled';
 import { hasEnded } from '../shared/scheduled-rules';
 import { intlLocale, t } from '../shared/strings';
 import type { OrgId } from '../shared/types';
@@ -10,7 +10,7 @@ import { api } from './api';
 import type { PersonAvatar } from './ds-avatar';
 import { ScheduledChooseOrg, ScheduledSyncLine } from './ScheduledConnectDialog';
 import { approvedText, changeRows, ownerRulesNote, reportSections, runLines, whatGroups, type ChangeRow, type RunLine } from './scheduled-detail-logic';
-import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, type Available } from './scheduled-actions';
+import { checksOnClaude, NotSavedBanner, problemActionLabel, problemNote, problemTitle, runningText, withdrawnText, type Available } from './scheduled-actions';
 import { missingWords, nameOf, nextText, whenLabel, whenText } from './scheduled-logic';
 import { useEscapeBack } from './use-escape-back';
 
@@ -57,9 +57,16 @@ interface Props {
   notice: ReactNode;
   onPause(): void;
   onResume(): void;
-  onEdit(): void;
+  /** With what a change starts from, or why only the time can be changed, and the task as read. */
+  onEdit(edit: NonNullable<ScheduledTaskView['edit']>, task: ScheduledOwnTask): void;
+  /** "Edit" takes the focus once it is there. */
+  focusEdit: boolean;
+  onEditFocused(): void;
   onDelete(): void;
   onRemove(): void;
+  onWithdraw(): void;
+  /** Opens the summary of a new approval of a withdrawn task. */
+  onApprove(): void;
   /** "Schedule again", when it is offered. */
   onAgain?(): void;
   /** The action under way is "Run now". */
@@ -74,7 +81,7 @@ interface Props {
 }
 
 /** Mounted per task, so a late answer for another one (or another org) is dropped. */
-export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, onDelete, onRemove, onAgain, starting, confirmRun, onRun, onRunAgain, onRunCancel, onSave }: Props) {
+export function ScheduledDetailView({ orgId, task: listed, current, account, owner, avatar, version, onBack, onOpenClaude, onStatus, onKept, can, busy: acting, notice, onPause, onResume, onEdit, focusEdit, onEditFocused, onDelete, onRemove, onWithdraw, onApprove, onAgain, starting, confirmRun, onRun, onRunAgain, onRunCancel, onSave }: Props) {
   const [result, setResult] = useState<ScheduledTaskViewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -211,7 +218,19 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
   const now = new Date();
   const locale = intlLocale();
   const detail = result?.ok ? result.detail : last.current?.detail;
+  const edit = can.edit ? detail?.edit : undefined;
+  useEffect(() => {
+    if (!focusEdit || !edit) return;
+    // After the heading has taken the focus of a detail just opened.
+    const timer = setTimeout(() => {
+      [...(box.current?.querySelectorAll('button') ?? [])].find((b) => b.textContent === t('scheduled.edit'))?.focus();
+      onEditFocused();
+    });
+    return () => clearTimeout(timer);
+  }, [focusEdit, edit, onEditFocused]);
   const task = detail?.task ?? listed;
+  /** Withdrawn, and on all the same: somebody turned it on outside the app. */
+  const onAnyway = task.withdrawn !== undefined && task.enabled === true && can.pause;
   // A task that is off has no next run, also while the detail is being read again.
   const next = current && listed.enabled !== false && task.readAt !== null && !task.stale && !hasEnded(task, now) ? nextText(task, now, locale) : undefined;
   const changes = detail?.change ? changeRows(detail.change, now, locale) : [];
@@ -238,7 +257,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
         // The same id for Pause and Resume: the button stays, and so does focus on it.
         actions={[
           ...(can.pause || can.resume ? [{ id: 'toggle', label: t(can.pause ? 'scheduled.pause' : 'scheduled.resume'), onClick: can.pause ? onPause : onResume, busy: acting && !starting }] : []),
-          ...(can.edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : onEdit }] : []),
+          ...(edit ? [{ id: 'edit', label: t('scheduled.edit'), onClick: acting ? undefined : () => onEdit(edit, task as ScheduledOwnTask) }] : []),
           ...(can.run ? [{ id: 'run', label: t('scheduled.runNow'), onClick: acting ? undefined : run, busy: starting }] : []),
           ...(onAgain ? [{ id: 'again', label: t('scheduled.again'), onClick: onAgain }] : []),
         ]}
@@ -246,6 +265,7 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
           label: t('scheduled.more'),
           items: [
             { id: 'open', label: t('scheduled.openOnClaude'), onSelect: onOpenClaude },
+            ...(detail?.canWithdraw && task.withdrawn === undefined ? [{ id: 'withdraw', label: t('scheduled.withdraw.action'), disabled: acting || undefined, onSelect: onWithdraw }] : []),
             ...(can.delete ? [{ id: 'delete', label: t('scheduled.delete.action'), disabled: acting || undefined, onSelect: onDelete }] : []),
             ...(can.remove ? [{ id: 'remove', label: t('scheduled.sure.remove'), description: t('scheduled.ended.stays'), disabled: acting || undefined, onSelect: onRemove }] : []),
           ],
@@ -254,6 +274,20 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
           <>
             {notice}
             {task.notSaved && <NotSavedBanner name={nameOf(task)} busy={acting} onSave={onSave} />}
+            {task.withdrawn !== undefined && (
+              <Banner
+                {...(onAnyway
+                  ? {
+                      actionLabel: t('scheduled.pause'),
+                      onAction: onPause,
+                      actionBusy: acting,
+                      ...(detail?.canChange ? { secondaryLabel: t(task.canRun ? 'scheduled.reapprove.run' : 'scheduled.reapprove.approve'), onSecondary: onApprove } : {}),
+                    }
+                  : { tone: 'neutral' as const })}
+              >
+                {withdrawnText(task.withdrawn, onAnyway, now)}
+              </Banner>
+            )}
             {problem && <ProblemBanner problem={problem} busy={acting} starting={starting} act={{ resume: onResume, pause: onPause, run, delete: onDelete }} />}
             {asking && confirmRun && can.run && (
               <ConfirmBar
@@ -368,7 +402,8 @@ export function ScheduledDetailView({ orgId, task: listed, current, account, own
             ? {
                 title: t('scheduled.what'),
                 groups: whatGroups(detail, account, now, locale),
-                approved: approvedText(detail.approvedOn, locale),
+                // A date of approval would read as still standing.
+                approved: task.withdrawn === undefined ? approvedText(detail.approvedOn, locale) : undefined,
                 instructions: detail.instructions ? { label: t('scheduled.plan.full'), text: detail.instructions } : undefined,
               }
             : undefined

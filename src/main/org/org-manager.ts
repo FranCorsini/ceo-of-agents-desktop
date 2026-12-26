@@ -67,11 +67,12 @@ import { buildResume } from '../chapters/resume';
 import { ScheduledTasks } from '../scheduled/service';
 import { recordsResults, resultsSource, type ResultsSource } from './results-recorder';
 import { orgTasksOf } from '../scheduled/record';
+import type { ScheduledEditPlanResult, ScheduledEditResult, ScheduledEditSaveResult } from '../../shared/scheduled-edit';
 import { connectorFactsOf } from '../scheduled/connector-facts';
 import { NO_FACTS } from '../scheduled/connectors';
 import { readOrgFacts } from '../skills/org-facts';
 import { getClaudeAccount } from '../skills/account';
-import type { ScheduledActionResult, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
+import type { ScheduledActionResult, ScheduledReapproval, ScheduledAddRead, ScheduledAddSource, ScheduledTaskViewResult, ScheduledTimeInput, ScheduledViewData, ScheduledWriteResult } from '../../shared/scheduled';
 import type { ScheduledConnectors, ScheduledOrgAccess, ScheduledOrgChoiceResult, ScheduledCreateResult, ScheduledPlanResult } from '../../shared/scheduled-plan';
 import type { TrialState } from '../../shared/scheduled-trial';
 import { proposeTask } from '../scheduled/propose';
@@ -1094,6 +1095,18 @@ export class OrgManager {
     return this.acted(orgId, this.scheduledFor(orgId).resume(orgId, input));
   }
 
+  withdrawScheduledApproval(orgId: OrgId, input: { id: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).withdraw(orgId, input));
+  }
+
+  getScheduledReapproval(orgId: OrgId, input: { id: string }): Promise<ScheduledReapproval> {
+    return this.scheduledFor(orgId).reapproval(orgId, input);
+  }
+
+  reapproveScheduledTask(orgId: OrgId, input: { id: string; token: string }): Promise<ScheduledActionResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).reapprove(orgId, input));
+  }
+
   setScheduledTime(orgId: OrgId, input: Omit<ScheduledTimeInput, 'schedule'> & { schedule: ScheduledTimeInput['schedule'] | null }): Promise<ScheduledActionResult> {
     return this.acted(orgId, this.scheduledFor(orgId).setTime(orgId, input));
   }
@@ -1112,6 +1125,18 @@ export class OrgManager {
 
   planScheduledTask(orgId: OrgId, input: unknown): Promise<ScheduledPlanResult> {
     return this.scheduledFor(orgId).plan(orgId, input);
+  }
+
+  planScheduledEdit(orgId: OrgId, input: unknown): Promise<ScheduledEditPlanResult> {
+    return this.scheduledFor(orgId).planEdit(orgId, input);
+  }
+
+  saveScheduledEdit(orgId: OrgId, input: unknown): Promise<ScheduledEditSaveResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).saveEdit(orgId, input));
+  }
+
+  approveScheduledEdit(orgId: OrgId, input: { planId: string }): Promise<ScheduledEditResult> {
+    return this.acted(orgId, this.scheduledFor(orgId).approveEdit(orgId, input));
   }
 
   getScheduledOrgAccess(orgId: OrgId): Promise<ScheduledOrgAccess> {
