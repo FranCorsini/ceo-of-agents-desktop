@@ -12,6 +12,8 @@
 //   SHOTS_WIDTH   window width in CSS px (default 1280); when set, the files get a "-<width>" suffix (name-960.png)
 //   SHOTS_FRAMES=1  scenes with a `record` setting write raw frames (15 fps) instead of one PNG; see recordScene
 //   (the encoder that turns them into GIF and MP4 is encode.mjs)
+// Before anything else: never activated, no Dock icon, no window that comes forward (scripts/live/quiet.cjs).
+require('../live/quiet.cjs');
 const { app, BrowserWindow, dialog, nativeImage } = require('electron');
 // First: from here on, nothing this script does can open a dialog.
 require('./guard.cjs').guardMainProcess({ app, dialog });
@@ -19,7 +21,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-app.dock?.hide();
 const SCALE = Number(process.env.SHOTS_SCALE || '1');
 if (!(SCALE >= 1 && SCALE <= 6)) throw new Error('SHOTS_SCALE must be a number from 1 to 6');
 if (process.env.SHOTS_DISABLE_GPU !== '0') app.commandLine.appendSwitch('disable-gpu');
@@ -160,8 +161,8 @@ const centreScript = (c) => `(async () => {
 async function focusByTab(wc, c) {
   // The window is offscreen and never focused: tell the page it has focus, or no focus ring is drawn.
   if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+  // No wc.focus(): on macOS it can activate the app. The emulation is enough for focus-visible and key events.
   await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
-  wc.focus();
   await wc.executeJavaScript('document.activeElement && document.activeElement.blur(); true');
   for (let i = 0; i < 120; i++) {
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' });

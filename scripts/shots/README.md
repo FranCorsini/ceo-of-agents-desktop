@@ -4,11 +4,12 @@ Renders the real renderer UI (`dist/renderer`, built from `src/renderer`) with a
 
 ## No visible window
 
-- `main.cjs` calls `app.dock?.hide()` first thing: no Dock icon.
+- `main.cjs` loads `scripts/live/quiet.cjs` first thing: the app is never activated and no window comes forward.
+- `shoot.mjs` starts a copy of Electron with `LSUIElement` set on macOS (`quietElectron`): no Dock icon, not even while it starts.
 - Every window is `new BrowserWindow({ show: false, webPreferences: { offscreen: true, ... } })`: it is rendered to a buffer and captured with `capturePage()`; it is never shown, never takes focus. The window is destroyed after each scene.
 - `userData` is a throwaway temp folder, so nothing of the real app (settings, localStorage) is read or written.
 - No error dialog either: `guard.cjs` (first thing in `main.cjs`) ignores a closed output (`EPIPE`), turns an uncaught error into a `FAIL` line and exit code 1, and ends Electron when `shoot.mjs` is gone. A new script with an Electron main process calls it first.
-- Do not replace this with Playwright's Electron driver (`scripts/live/`): it opens visible windows.
+- Do not replace this with Playwright's Electron driver (`scripts/live/`): it shows a window (invisible there) and runs the built app, not the mocked one.
 
 ## Run
 
@@ -25,7 +26,7 @@ SHOTS_WIDTH=960 SHOTS=/other/folder node scripts/shots/shoot.mjs               #
 
 ## How it works
 
-- `scenes.ts`: scene data (placeholder names: orgs ACME, BOLT, KITE, chief of staff Ada, departments Max and Lena; the `org-chart-sample` and `org-chart-look-broken` scenes use the invented names from the `sample-org` fixture) and the DOM steps of each scene. All selectors are in the `sel` object at the top: when the UI is restyled, update them there. The UI is driven only through the `CoaApi` contract, events (`AppEvent`) and a few clicks (`click`, `waitFor`, `scroll`, `wait`, `focus`, `press`, `hover`, `select`, `type` steps). `emit` sends one more `AppEvent` at that point of the steps (through the mock's `emit`; a scene's `events` all go out 500 ms after boot, before any step). `select` sets a `<select>` value and sends a bubbling `change` (React handles it like a user pick); `type` sets an `<input>` or `<textarea>` value and sends a bubbling `input` event. `focus` presses Tab with real key events (the page is told it has focus, as the offscreen window never does); `press` sends one more real key (an Electron key code such as `Down`) after a `focus`; `hover` moves the real mouse. `files` pastes or drops files on an element with a real `ClipboardEvent` or `DragEvent` (a `DataTransfer` of `File` objects built in the page).
+- `scenes.ts`: scene data (placeholder names: orgs ACME, BOLT, KITE, chief of staff Ada, departments Max and Lena; the `org-chart-sample` and `org-chart-look-broken` scenes use the invented names from the `sample-org` fixture) and the DOM steps of each scene. All selectors are in the `sel` object at the top: when the UI is restyled, update them there. The UI is driven only through the `CoaApi` contract, events (`AppEvent`) and a few clicks (`click`, `waitFor`, `scroll`, `wait`, `focus`, `press`, `hover`, `select`, `type` steps). `emit` sends one more `AppEvent` at that point of the steps (through the mock's `emit`; a scene's `events` all go out 500 ms after boot, before any step). `select` sets a `<select>` value and sends a bubbling `change` (React handles it like a user pick); `type` sets an `<input>` or `<textarea>` value and sends a bubbling `input` event. `focus` presses Tab with real key events (the page is told it has focus, as the offscreen window never does, and never calls `webContents.focus()`, which can activate the app); `press` sends one more real key (an Electron key code such as `Down`) after a `focus`; `hover` moves the real mouse. `files` pastes or drops files on an element with a real `ClipboardEvent` or `DragEvent` (a `DataTransfer` of `File` objects built in the page).
 - localStorage is cleared before each scene, so a remembered panel state never leaks into the next one.
 - `mock-api.ts`: a full `CoaApi` backed by a scene, typed against `src/shared/types.ts` (a contract change is a type error under `npm run typecheck`). Writes are no-ops that resolve. A scene's `events` are emitted 500 ms after the renderer subscribes with `onEvent`.
 - `preload.ts`: exposes the mock as `window.coa` with `contextBridge`, like `src/preload.ts`. The scene comes from `--shots-scene=<name>`.

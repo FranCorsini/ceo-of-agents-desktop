@@ -2,6 +2,7 @@
 # installer (.exe, the "Windows build" workflow, build-windows.yml), then publishes both on one GitHub Release.
 # Each installer is attached three times: versioned (CEO-of-Agents-<version>.dmg, CEO-of-Agents-<version>-Setup.exe), with a fixed name (ceo-of-agents-mac-arm64.dmg, ceo-of-agents-Setup.exe) for stable releases/latest/download/ links, and with a second fixed name used only by the website (ceo-of-agents-mac-arm64-site.dmg, ceo-of-agents-site-Setup.exe).
 # The Release is published only when both builds pass: the Mac and the Windows app always go out together.
+# The Mac build also starts the app from the .dmg it publishes (smoke-packaged.mjs), after the .dmg is stored as an artifact.
 # A pushed tag vX.Y.Z (must equal package.json "version") builds both and publishes the Release.
 # A manual run (workflow_dispatch) without `tag` only builds: the .dmg and the .exe are workflow artifacts, nothing is published.
 # A manual run with `tag` (an existing vX.Y.Z; start it from main, which carries these inputs) checks out that tag,
@@ -105,6 +106,33 @@ jobs:
           path: out/CEO-of-Agents-${{ steps.version.outputs.version }}.dmg
           if-no-files-found: error
           retention-days: 7
+      # Only after the upload above: the install script below is third party and must not run before the file that gets
+      # published is stored.
+      # The install script is not pinned or checksummed on purpose: it is served unversioned and changes with every
+      # upstream release, so a hash pin would break this build each time. The script itself downloads a versioned
+      # binary and checks it against the published checksum manifest. This job has a read-only token
+      # (permissions: contents: read, persist-credentials: false) and no secrets.
+      - name: Install Claude Code (official native installer)
+        shell: bash
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check Claude Code
+        run: claude --version
+      # The app that is published, not the one left in out/: copied out of the .dmg as a user would. It never signs in.
+      - name: Smoke-test the app from the .dmg
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          volume="$RUNNER_TEMP/coa-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "out/CEO-of-Agents-$VERSION.dmg"
+          trap 'hdiutil detach "$volume" -force' EXIT
+          app="$RUNNER_TEMP/CEO of Agents.app"
+          ditto "$volume/CEO of Agents.app" "$app"
+          hdiutil detach "$volume" || hdiutil detach "$volume" -force
+          trap - EXIT
+          node scripts/ci/smoke-packaged.mjs "$app/Contents/MacOS/Electron" --foreground
 
   build-windows:
     name: Build the Windows installer
