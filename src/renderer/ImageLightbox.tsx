@@ -3,6 +3,7 @@ import { useMemo, useRef, type RefObject } from 'react';
 import { Lightbox, type LightboxImage, type LightboxProps } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
 import { useOpenLightbox } from './open-lightbox';
+import { isMac } from './platform';
 
 export interface LightboxItem extends Omit<LightboxImage, 'alt'> {
   label: string;
@@ -43,6 +44,7 @@ export function ImageLightbox({ items, index, open, onIndex, onClose, getLabel, 
       nextLabel={t('images.lightbox.next')}
       closeLabel={t('images.lightbox.close')}
       {...extra}
+      windowButtonsInset={isMac()}
     />
   );
 }

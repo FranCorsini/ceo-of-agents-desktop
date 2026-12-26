@@ -3,7 +3,7 @@
 // the handover from the live text to its entry, full screen, and that no path ever goes to the main process.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThreadView } from '../../src/renderer/ThreadView';
 import { Toasts } from '../../src/renderer/Toasts';
 import { draftText } from '../../src/renderer/draft-text';
@@ -293,6 +293,14 @@ describe('the menu and the full screen', () => {
     await act(async () => new Promise((r) => setTimeout(r, 400)));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.activeElement).toBe(stage(1));
+  });
+
+  it.each([['MacIntel', true], ['Win32', false]])('keeps the name clear of the window buttons on the Mac only (%s)', async (platform, inset) => {
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    await one(ref('orders.svg'));
+    await press(stage(0));
+    expect(document.querySelector('.ds-lightbox__top')!.classList.contains('has-window-inset')).toBe(inset);
+    spy.mockRestore();
   });
 
   it('never sends a path to the main process', async () => {

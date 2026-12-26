@@ -574,6 +574,17 @@ describe('an answer’s pictures', () => {
     await click(action(t('pictures.enlarge'))!);
     expect(q('.ds-lightbox')).not.toBeNull();
   });
+
+  it.each([['MacIntel', true], ['Win32', false]])('an enlarged picture result keeps its name clear of the window buttons on the Mac only (%s)', async (platform, inset) => {
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    entries.o1 = [at('r', 'assistant', '[Shop front](coa:result/front.png)')];
+    results = [view(1, 'Shop front', { kind: 'picture' })];
+    contents[1] = { kind: 'picture', dataUrl: PNG, width: 40, height: 30, version: '1' };
+    await open();
+    await click(action(t('pictures.enlarge'))!);
+    expect(q('.ds-lightbox__top')!.classList.contains('has-window-inset')).toBe(inset);
+    spy.mockRestore();
+  });
 });
 
 describe('a page beside the chat', () => {

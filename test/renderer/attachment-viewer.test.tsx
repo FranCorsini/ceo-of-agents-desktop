@@ -60,6 +60,14 @@ describe('lightbox from a sent message', () => {
     expect(host.contains(d)).toBe(false); // portal to the body
   });
 
+  it.each(['MacIntel', 'Win32'])('has no picture name, so nothing to move away from the window buttons (%s)', async (platform) => {
+    const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    await mount();
+    click(thumb());
+    expect(document.querySelector('.ds-lightbox__name, .ds-lightbox__top, .has-window-inset')).toBeNull();
+    spy.mockRestore();
+  });
+
   it('a single image has its arrows disabled', async () => {
     await mount(1);
     click(thumb());
