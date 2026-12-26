@@ -1,7 +1,8 @@
-// What has to wait until the full screen view of a result is gone: a command that opens something else, or writing in the
-// composer. While it fades out it is still a modal over an inert app, and it gives focus back to where it was.
+// What has to wait until the full screen view of a result is gone: a command that opens something else, writing in the
+// composer, or giving focus back once the result is closed. While it fades out it is still a modal over an inert app.
 
-const LAYER = '.ds-result-full-view';
+/** The full screen view, and a result's enlarged picture while it fades out. Other lightboxes are waited for by nobody. */
+const LAYER = '.ds-result-full-view, .result-lightbox.is-leaving';
 
 /** Runs `run` once no full screen view is in the document; at once when there is none. */
 export function whenFullViewGone(run: () => void): void {

@@ -3180,6 +3180,8 @@
   "result.panelTabName": "Panel, {n} waiting on you",
   "result.tab": "Result",
   "result.close": "Close the result",
+  "result.exitFull": "Exit full screen",
+  "result.tableScrolls": "Table, scrolls sideways",
   "result.metaChanged": "{by}, {changed}",
   "result.status": "Result open: {title}",
   "result.resize": "Result width",

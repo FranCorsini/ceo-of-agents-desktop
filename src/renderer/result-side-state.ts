@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import type { OrgId } from '../shared/types';
 import { pictureButton } from './AnswerPictures';
 import type { PictureAnswer } from './picture-store';
+import { whenFullViewGone } from './result-full';
 import type { PictureAddress, ResultAddress, ResultOpenOptions, ResultPanel } from './result-panel';
 
 export type SideTarget =
@@ -84,11 +85,13 @@ export function useResultSide(orgId: OrgId | null): ResultSideState {
       if (!orgId || !open) return;
       const { origin, target } = open;
       setAll((a) => ({ ...a, [orgId]: null }));
-      requestAnimationFrame(() => {
+      const back = () => {
         const to = origin?.isConnected && origin !== document.body ? origin : placeOf(target);
         if (to) to.focus();
         else fallback();
-      });
+      };
+      // Over the whole window the app is still inert while the layer fades out.
+      requestAnimationFrame(() => whenFullViewGone(back));
     },
     [orgId, open],
   );

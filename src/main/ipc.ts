@@ -397,7 +397,7 @@ export function registerIpc(d: IpcDeps): AnswerResults {
   page<PageOpened>('openPage', noPage, (pages, at) => pages.open(at));
   page<PageOpened>('updatePage', noPage, (pages, at) => pages.update(at));
   page<void>('placePage', undefined, (pages, at, place, visible) => pages.place(at, place, visible));
-  page<void>('focusPage', undefined, (pages, at) => pages.focus(at));
+  page<boolean>('focusPage', false, (pages, at) => pages.focus(at));
   page<void>('closePage', undefined, (pages, at) => pages.close(at));
   // Opens the app's own stored copy of a sent file in the system's default app. The renderer sends an id and a name, never a path.
   h('openFile', async (orgId: OrgId, file: { id: string; name: string }) => {

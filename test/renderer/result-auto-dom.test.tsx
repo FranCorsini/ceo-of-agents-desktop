@@ -407,15 +407,10 @@ describe('only the card', () => {
     expect(title()).toBe('Launch plan');
   });
 
-  it('a turn that said an error', async () => {
-    await ready();
-    await state(true);
-    await entry(at('a-err', 'assistant', plan));
-    await entry(at('e', 'error', 'It stopped.'));
-    await state(false);
-    await settle(60);
-    expect(isPreview()).toBe(false);
-  });
+  it.each<[string, Partial<ThreadEntry>]>([
+    ['failed', { kind: 'error', text: 'Claude Code stopped unexpectedly.' }],
+    ['was stopped', { kind: 'system', text: 'Ada’s reply was stopped by Quit' }],
+  ])('a turn that %s after naming the result', (_how, end) => stays(() => undefined, [plan, end]));
 
   it('typing while the views are read, even when the text is taken back', async () => {
     let release = () => undefined as void;

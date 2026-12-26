@@ -40,3 +40,36 @@ export function holdHeading(box: HTMLElement): () => void {
 export function carryHeading(from: HTMLElement, to: HTMLElement): void {
   noteHeading(from)(to, true);
 }
+
+/**
+ * Keeps the heading at the top of `box` while its size changes and lines wrap anew. The place is noted from the person's
+ * scrolling and on `note()` (new content), never from a scroll of its own, so many sizes one after the other do not drift.
+ * A `ResizeObserver` runs before paint.
+ */
+export function keepHeading(box: HTMLElement): { note(): void; stop(): void } {
+  let put = noteHeading(box);
+  let ours = box.scrollTop;
+  const note = (): void => {
+    put = noteHeading(box);
+    ours = box.scrollTop;
+  };
+  const onScroll = (): void => {
+    if (Math.abs(box.scrollTop - ours) >= 1) note();
+  };
+  const sizes =
+    typeof ResizeObserver === 'undefined'
+      ? null
+      : new ResizeObserver(() => {
+          put(box, true);
+          ours = box.scrollTop;
+        });
+  sizes?.observe(box);
+  box.addEventListener('scroll', onScroll, { passive: true });
+  return {
+    note,
+    stop: () => {
+      sizes?.disconnect();
+      box.removeEventListener('scroll', onScroll);
+    },
+  };
+}

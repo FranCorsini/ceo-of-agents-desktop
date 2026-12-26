@@ -22,19 +22,24 @@ export interface ResultFullShown {
   pageReady: boolean;
   newVersion: boolean;
   onUpdate(): void;
+  /** The native page has the keyboard, and got it from the keyboard. */
+  pageFocused: boolean;
 }
 
 interface Props {
   open: boolean;
   /** Null once nothing is shown: the last one stays while the view fades out. */
   shown: ResultFullShown | null;
+  /** Back to the side area. */
+  onExit(): void;
+  /** Closes the result. */
   onClose(): void;
   bodyRef: RefObject<HTMLDivElement>;
   returnFocus: RefObject<HTMLElement>;
   fallbackFocus: RefObject<HTMLElement>;
 }
 
-export function ResultFull({ open, shown, onClose, bodyRef, returnFocus, fallbackFocus }: Props) {
+export function ResultFull({ open, shown, onExit, onClose, bodyRef, returnFocus, fallbackFocus }: Props) {
   // The fade is over: only then is a page shown.
   const [opened, setOpened] = useState(false);
   if (!open && opened) setOpened(false);
@@ -52,8 +57,10 @@ export function ResultFull({ open, shown, onClose, bodyRef, returnFocus, fallbac
     banner: now.banner,
     status: now.message ? ('message' as const) : ('ready' as const),
     message: now.message,
-    closeLabel: t('images.lightbox.close'),
-    closeShortcut: 'Esc',
+    exitLabel: t('result.exitFull'),
+    exitShortcut: 'Esc',
+    onExit,
+    closeLabel: t('result.close'),
     windowButtonsInset: isMac(),
     onClose,
     onOpened: () => setOpened(true),
@@ -72,6 +79,7 @@ export function ResultFull({ open, shown, onClose, bodyRef, returnFocus, fallbac
       newVersion={now.newVersion ? t('result.newVersion') : undefined}
       updateLabel={t('result.update')}
       onUpdate={now.onUpdate}
+      pageFocused={now.pageFocused}
     >
       {children}
     </ResultFullView>

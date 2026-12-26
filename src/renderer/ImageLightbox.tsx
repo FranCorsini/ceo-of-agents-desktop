@@ -1,18 +1,33 @@
 // The one lightbox of the app, for attached images (the composer thumbnails, a sent message) and the pictures of answers: the package's Lightbox.
-import { useMemo, type RefObject } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import { Lightbox, type LightboxImage, type LightboxProps } from '@ceo-of-agents/design-system';
 import { t } from '../shared/strings';
+import { useOpenLightbox } from './open-lightbox';
 
 export interface LightboxItem extends Omit<LightboxImage, 'alt'> {
   label: string;
 }
 
+type ImageLightboxProps = {
+  items: LightboxItem[];
+  index: number;
+  open: boolean;
+  onIndex(i: number): void;
+  onClose(): void;
+  /** The dialog's name; default the item's label. */
+  getLabel?(n: number): string;
+  fallbackFocus?: RefObject<HTMLElement | null>;
+} & Pick<LightboxProps, 'zoom' | 'backing' | 'actions' | 'onExit' | 'exitLabel' | 'exitShortcut' | 'className'> &
+  Partial<Pick<LightboxProps, 'closeLabel'>>;
+
 /**
  * A full-window gallery over the app: Escape, the close button or a click on the scrim close it. With several items there are previous and next
  * buttons, Left and Right keys and an "n of total" counter. Focus moves in, is trapped, and goes back to the thumbnail that opened it.
  */
-export function ImageLightbox({ items, index, open, onIndex, onClose, getLabel, ...extra }: { items: LightboxItem[]; index: number; open: boolean; onIndex(i: number): void; onClose(): void; /** The dialog's name; default the item's label. */ getLabel?(n: number): string; fallbackFocus?: RefObject<HTMLElement | null> } & Pick<LightboxProps, 'zoom' | 'backing' | 'actions'>) {
+export function ImageLightbox({ items, index, open, onIndex, onClose, getLabel, ...extra }: ImageLightboxProps) {
   const images = useMemo(() => items.map(({ label, ...image }) => ({ ...image, alt: label })), [items]);
+  // Cmd+W does what Escape does.
+  useOpenLightbox(open && items.length > 0, extra.onExit ?? onClose);
   if (items.length === 0) return null;
   const at = Math.min(Math.max(index, 0), items.length - 1);
   return (
@@ -30,4 +45,12 @@ export function ImageLightbox({ items, index, open, onIndex, onClose, getLabel, 
       {...extra}
     />
   );
+}
+
+/** A lightbox that stays while it fades out: once there is nothing to show (`shown` null) it closes with what it showed last. */
+export function KeptImageLightbox({ shown }: { shown: ImageLightboxProps | null }) {
+  const last = useRef(shown);
+  if (shown) last.current = shown;
+  const now = last.current;
+  return now && <ImageLightbox {...now} open={!!shown && shown.open} />;
 }
