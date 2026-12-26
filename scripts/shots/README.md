@@ -83,7 +83,7 @@ node scripts/shots/encode.mjs $T/png $T/frames docs/media [--posters <folder>]
 | `composer-auto-confirm` | Auto mode chosen in the footer's mode menu: the inline confirm (Cancel focused), the button still on the old mode |
 | `settings-auto-confirm` | The same confirm in the Settings view (Permissions section) after picking the Auto mode radio |
 | `composer-mode-pending` | Mode changed to Plan mode while the chat runs: the "Applies from your next message" note |
-| `composer-images` | Two 96 px thumbnails (coloured rectangles, PNGs built in `scenes.ts`) pasted into the composer with their remove buttons, then a text file dropped on the box: the inline error line under it |
+| `composer-images` | Two thumbnails (coloured rectangles, PNGs built in `scenes.ts`) pasted into the composer with their remove buttons, then an empty file dropped on the box: the inline error line under the field |
 | `thread-image` | A user message with an image above its text in the CoS thread, and one whose image is not in the store ("Image not available") |
 | `composer-images-three` | Three 96 px thumbnails in the composer box, each with its remove button |
 | `composer-lightbox` | The second of three composer images open in the lightbox: previous/next buttons and the "2 of 3" counter |
