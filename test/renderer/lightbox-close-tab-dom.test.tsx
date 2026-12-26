@@ -10,7 +10,7 @@ import { revealLabel } from '../../src/renderer/result-logic';
 import { resetResults } from '../../src/renderer/result-store';
 import { resetResultPictures } from '../../src/renderer/ResultSide';
 import { t } from '../../src/shared/strings';
-import type { AppEvent, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
+import type { AppEvent, OrgChart, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,6 +45,18 @@ const faded = async () => {
   await settle(60);
   await settle(60);
 };
+/** Holds the timers back during `run`, so a slow machine ends no fade early; then lets the time pass. */
+const midFade = async (run: () => Promise<void>) => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await run();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    // What the removal of the layer queued is on the held clock too.
+    await act(async () => void (await vi.runOnlyPendingTimersAsync()));
+  } finally {
+    vi.useRealTimers();
+  }
+};
 const closed = () => calls.filter((c) => c[0] === 'closeTab');
 const lightbox = () => q('.ds-lightbox');
 const chatTab = () => all('[role="tab"]').find((e) => e.textContent!.includes('Max'));
@@ -74,7 +86,7 @@ beforeEach(() => {
     listTabs: () => [tabInfo],
     getDispatches: () => [],
     getAbout: () => (flag ? { resultPreview: true, resultPages: false } : {}),
-    getOrgChart: () => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
+    getOrgChart: (): { chart: Partial<OrgChart> } => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
     getThread: (orgId: string, threadId: string) => ({ orgId, threadId, busy: false, handoffsWaiting: 0, title: 'Max', speaker: 'Max', entries: threadId === 'cos' ? [] : entries, streaming: '' }),
     getResults: () => results,
     readResult: () => content,
@@ -181,11 +193,13 @@ describe('Cmd+W over an enlarged picture', () => {
   it.each(ways)('%s: a press while it fades does nothing, the next one closes the chat', async (_name, open) => {
     await open();
     await faded();
-    await closeTabPress();
-    expect(lightbox()).not.toBeNull();
-    await closeTabPress();
-    await closeTabPress();
-    expect(closed()).toEqual([]);
+    await midFade(async () => {
+      await closeTabPress();
+      expect(lightbox()).not.toBeNull();
+      await closeTabPress();
+      await closeTabPress();
+      expect(closed()).toEqual([]);
+    });
     await faded();
     expect(lightbox()).toBeNull();
     await closeTabPress();
@@ -201,10 +215,12 @@ describe('Cmd+W over an enlarged picture', () => {
     await click(q('button.ds-result-card__open')!);
     await click(enlarge());
     await faded();
-    await closeTabPress();
-    expect(q('.ds-result-full-view')).not.toBeNull();
-    await closeTabPress();
-    expect(closed()).toEqual([]);
+    await midFade(async () => {
+      await closeTabPress();
+      expect(q('.ds-result-full-view')).not.toBeNull();
+      await closeTabPress();
+      expect(closed()).toEqual([]);
+    });
     await faded();
     expect(q('.ds-result-full-view')).toBeNull();
     expect(closed()).toEqual([]);
@@ -259,10 +275,12 @@ describe('a result’s picture enlarged from beside the chat', () => {
   it.each(results_)('%s: the X closes the result, fading out, the focus back on what opened it once it is gone', async (_name, open) => {
     await open();
     await faded();
-    await act(async () => void button(t('result.close')).click());
-    expect(preview()).toBe(false);
-    expect(lightbox()!.classList.contains('is-leaving')).toBe(true);
-    expect(lightbox()!.querySelector('img')).not.toBeNull();
+    await midFade(async () => {
+      await act(async () => void button(t('result.close')).click());
+      expect(preview()).toBe(false);
+      expect(lightbox()!.classList.contains('is-leaving')).toBe(true);
+      expect(lightbox()!.querySelector('img')).not.toBeNull();
+    });
     await faded();
     expect(lightbox()).toBeNull();
     expect(document.activeElement).toBe(opened());

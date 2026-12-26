@@ -5,7 +5,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/renderer/App';
-import type { OrgSummary, OrgView } from '../../src/shared/types';
+import { resetHeldDepartments } from '../../src/renderer/side-departments';
+import type { OrgChart, OrgSummary, OrgView } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,6 +24,7 @@ const known: Record<string, unknown> = {
   listTabs: async () => [],
   getDispatches: async () => [],
   getTips: async () => null,
+  getOrgChart: async (): Promise<{ chart: Partial<OrgChart> }> => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
   onEvent: () => () => undefined,
 };
 // Anything the test does not care about resolves to null.
@@ -84,6 +86,7 @@ const start = async () => {
 };
 
 beforeEach(() => {
+  resetHeldDepartments();
   (window as unknown as { coa: unknown }).coa = coa;
   activate = async (id) => viewOf(id);
   timelineSaved = false;
