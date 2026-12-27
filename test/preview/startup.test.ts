@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RESULT_PREVIEW, resultPagesSupported, resultPreviewEnabled } from '../../src/main/config';
+import { buildAbout } from '../../src/main/org/about';
 import * as latest from '../../src/main/system/claude-latest';
 import { lookupHosts, preparePagePreviews, resolverRules } from '../../src/main/preview/startup';
 
@@ -81,23 +82,29 @@ describe('preparePagePreviews', () => {
 });
 
 describe('the flag', () => {
-  it('is off', () => {
-    expect(RESULT_PREVIEW).toBe(false);
-    expect(resultPreviewEnabled(true, {})).toBe(false);
-    expect(resultPreviewEnabled(false, {})).toBe(false);
+  it('is on, in a packaged and in a development run', () => {
+    expect(RESULT_PREVIEW).toBe(true);
+    expect(resultPreviewEnabled(true, {})).toBe(true);
+    expect(resultPreviewEnabled(false, {})).toBe(true);
   });
 
-  it('can be switched on in a development run only', () => {
-    expect(resultPreviewEnabled(false, { COA_RESULT_PREVIEW: '1' })).toBe(true);
-    expect(resultPreviewEnabled(false, { COA_RESULT_PREVIEW: 'true' })).toBe(false);
-    expect(resultPreviewEnabled(true, { COA_RESULT_PREVIEW: '1' })).toBe(false);
+  it('is not switched off by the development variable', () => {
+    for (const COA_RESULT_PREVIEW of ['0', '1']) {
+      expect(resultPreviewEnabled(true, { COA_RESULT_PREVIEW })).toBe(true);
+      expect(resultPreviewEnabled(false, { COA_RESULT_PREVIEW })).toBe(true);
+    }
   });
 
   it('pages are shown on the Mac only', () => {
     expect((['darwin', 'win32', 'linux'] as const).map(resultPagesSupported)).toEqual([true, false, false]);
   });
 
-  it('the app changes its start settings only behind the flag, before it is ready', () => {
+  it('on Windows the window is told of the preview, without pages', () => {
+    const about = buildAbout({ appVersion: '1.0.0', prereq: null, plugin: null, frameworkVersion: null, hqPath: '/tmp/hq', resultPreview: resultPreviewEnabled(true, {}), platform: 'win32' });
+    expect(about).toMatchObject({ resultPreview: true, resultPages: false });
+  });
+
+  it('the app changes its start settings only behind the flag and on the Mac, before it is ready', () => {
     const index = source('index.ts');
     expect(index.match(/preparePagePreviews\(/g)).toHaveLength(1);
     expect(index).toContain('const resultPreview = resultPreviewEnabled(packaged);');

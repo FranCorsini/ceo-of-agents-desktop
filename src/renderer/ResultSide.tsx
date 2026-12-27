@@ -1,4 +1,4 @@
-// The side area while a result or an answer's picture is open beside the chat (off for users): the design system's `ResultPreview`
+// The side area while a result or an answer's picture is open beside the chat: the design system's `ResultPreview`
 // around the usual panel. It wraps the panel at all times, so the panel is never remounted.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Banner, Icon, IconButton, Menu, PageLine, ResultPreview, Tooltip, type IconName, type ResultPreviewProps } from '@ceo-of-agents/design-system';
