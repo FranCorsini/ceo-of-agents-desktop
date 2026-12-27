@@ -13,9 +13,10 @@ import { holdHeading } from '../../src/renderer/result-reading';
 import { seenResult } from '../../src/renderer/result-seen';
 import { resetResults } from '../../src/renderer/result-store';
 import { resetResultPictures } from '../../src/renderer/ResultSide';
+import { DEPARTMENTS_HOLD_MAX_MS, resetHeldDepartments } from '../../src/renderer/side-departments';
 import { timelineMode } from '../../src/renderer/timeline-logic';
 import { t } from '../../src/shared/strings';
-import type { AppEvent, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
+import type { AppEvent, OrgChart, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,6 +96,7 @@ const start = async () => {
 };
 
 beforeEach(() => {
+  resetHeldDepartments();
   resetPictures();
   resetResults();
   resetResultContents();
@@ -115,7 +117,7 @@ beforeEach(() => {
     listTabs: () => [],
     getDispatches: () => [],
     getAbout: () => (flag ? { resultPreview: true, resultPages: false } : {}),
-    getOrgChart: () => ({ ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], looks: { depts: {} }, workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null }),
+    getOrgChart: (): { chart: Partial<OrgChart> } => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
     getThread: (orgId: string, threadId: string) => ({ orgId, threadId, busy: false, handoffsWaiting: 0, title: 'Ada', speaker: 'Ada', entries: entries[orgId], streaming: '' }),
     getResults: () => results,
     readResult: (_o: string, _t: string, _e: string, n: number) => contents[n],
@@ -260,6 +262,23 @@ describe('hidden and shown, and each org', () => {
     await settle(60);
     expect(title()).toBe('Launch plan');
     expect(bodyText()).toContain('We open in March.');
+  });
+
+  it('shows the next org at once, however long this one has been on screen', async () => {
+    vi.useFakeTimers();
+    try {
+      const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      await act(async () => root.render(<App />));
+      await pass(DEPARTMENTS_HOLD_MAX_MS + 100);
+      await act(async () => cardButton(0).click());
+      await pass(60);
+      expect(isPreview()).toBe(true);
+      await act(async () => orgTile('Bolt').click());
+      await pass(60);
+      expect(isPreview()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

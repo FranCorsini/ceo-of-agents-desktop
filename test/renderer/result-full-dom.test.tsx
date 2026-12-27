@@ -10,8 +10,9 @@ import { resetPictures } from '../../src/renderer/picture-store';
 import { resetResultContents } from '../../src/renderer/result-content-store';
 import { resetResults } from '../../src/renderer/result-store';
 import { resetResultPictures } from '../../src/renderer/ResultSide';
+import { resetHeldDepartments } from '../../src/renderer/side-departments';
 import { t } from '../../src/shared/strings';
-import type { AppEvent, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
+import type { AppEvent, OrgChart, OrgSummary, OrgView, PictureView, ResultContent, ResultView, ThreadEntry } from '../../src/shared/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -83,6 +84,7 @@ const start = async () => {
 };
 
 beforeEach(() => {
+  resetHeldDepartments();
   resetPictures();
   resetResults();
   resetResultContents();
@@ -103,7 +105,7 @@ beforeEach(() => {
     listTabs: () => [],
     getDispatches: () => [],
     getAbout: () => (flag ? { resultPreview: true, resultPages: false } : {}),
-    getOrgChart: () => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
+    getOrgChart: (): { chart: Partial<OrgChart> } => ({ chart: { ceo: { roleId: 'ceo', displayName: 'CEO' }, cos: { displayName: 'Ada', model: null }, departments: [], workers: { rule: null, types: [] }, tiers: [], problems: [], error: null, staleError: null } }),
     getThread: (orgId: string, threadId: string) => ({ orgId, threadId, busy: false, handoffsWaiting: 0, title: 'Ada', speaker: 'Ada', entries: entries[orgId], streaming: '' }),
     getResults: () => results,
     readResult: (_o: string, _t: string, _e: string, n: number) => contents[n],
@@ -170,6 +172,8 @@ const midFade = async (run: () => void, check: () => void) => {
     await act(async () => run());
     check();
     await act(async () => void (await vi.advanceTimersByTimeAsync(500)));
+    // What the removal of the layer queued (the focus) is on the held clock too.
+    await act(async () => void (await vi.runOnlyPendingTimersAsync()));
   } finally {
     vi.useRealTimers();
   }
@@ -602,13 +606,17 @@ describe('the X in full screen', () => {
     const seen: boolean[] = [];
     const watch = new MutationObserver(() => seen.push(!!q('.ds-result-preview__result') || isPreview()));
     watch.observe(aside(), { subtree: true, childList: true, attributes: true });
-    await act(async () => void fullButton(t('result.close')).click());
-    expect(isPreview()).toBe(false);
-    expect(q('.ds-result-preview__result')).toBeNull();
-    // Fading out with what it showed.
-    expect(layer()).not.toBeNull();
-    expect(q('.ds-result-full-view__title')!.textContent).toBe(kind === 'page' ? 'Site' : 'Launch plan');
-    expect(document.activeElement).not.toBe(card);
+    await midFade(
+      () => fullButton(t('result.close')).click(),
+      () => {
+        expect(isPreview()).toBe(false);
+        expect(q('.ds-result-preview__result')).toBeNull();
+        // Fading out with what it showed.
+        expect(layer()).not.toBeNull();
+        expect(q('.ds-result-full-view__title')!.textContent).toBe(kind === 'page' ? 'Site' : 'Launch plan');
+        expect(document.activeElement).not.toBe(card);
+      },
+    );
     await faded();
     watch.disconnect();
     expect(seen).not.toContain(true);
