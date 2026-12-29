@@ -206,6 +206,18 @@ describe('opens by itself', () => {
     expect(all('[role="status"]').map((e) => e.textContent)).toContain('Result open: Launch plan');
   });
 
+  it('a file written long before the turn that names it: a card, opened by itself and again on a press', async () => {
+    results = [view(1, 'Launch plan', { changedAt: '2025-03-01T08:00:00Z' })];
+    await start();
+    await turn();
+    expect(all('.ds-result-card')).toHaveLength(1);
+    expect(title()).toBe('Launch plan');
+    await close();
+    expect(isPreview()).toBe(false);
+    await click(cardButton(0));
+    expect(title()).toBe('Launch plan');
+  });
+
   it('from the body, and gives focus to the card on close', async () => {
     await start();
     await turn();

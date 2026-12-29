@@ -82,13 +82,14 @@ export const SCHEDULED_CREATE: boolean = true;
 export const SCHEDULED_TRIAL: 'required' | 'offered' = 'required';
 
 /**
- * The preview flag, off for users, for two things: the results of answers, the files an answer declares (`coa:result/`,
+ * The preview flag, on, for two things: the results of answers, the files an answer declares (`coa:result/`,
  * src/main/answer-results/), and the isolated view that shows a page made by an agent (src/main/preview/). The chat shows
- * the results as cards; nothing shows a page yet. With the flag off no result is read, the chats are not told of the mark and
- * the app changes no start setting.
+ * the results as cards, and documents and pictures open beside it; pages only where `resultPagesSupported` says so, and only
+ * there the app changes its start settings. Set to false, no result is read, the chats are not told of the mark and no start
+ * setting changes.
  */
-export const RESULT_PREVIEW: boolean = false;
-/** Development runs only (ignored in a packaged build): `1` switches the flag on. */
+export const RESULT_PREVIEW: boolean = true;
+/** Development runs only (ignored in a packaged build): `1` switches the preview on if the constant is false; no effect while it is true. */
 export const RESULT_PREVIEW_ENV = 'COA_RESULT_PREVIEW';
 /** `packaged` is `isPackagedBuild(...)`, not `app.isPackaged`: the latter is false in the shipped Mac app. */
 export function resultPreviewEnabled(packaged: boolean, env: NodeJS.ProcessEnv = process.env): boolean {

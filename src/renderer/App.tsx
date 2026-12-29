@@ -362,7 +362,7 @@ export function App() {
   const current = currentChat(orgId ? selected[orgId] : undefined, visibleTabs);
   const stored = orgId ? viewFor(mainViews, orgId) : 'chat';
   const mainView = stored === 'scheduled' && !scheduledOn ? 'chat' : stored;
-  // The preview of results (off for users), read with the same call; app-wide.
+  // The preview of results, read with the same call; app-wide.
   const [results, setResults] = useState<{ pages: boolean } | null>(null);
   useEffect(() => {
     if (!orgId || scheduledOn) return;

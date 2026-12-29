@@ -1014,7 +1014,7 @@ export interface AboutInfo {
   scheduledSection: boolean;
   /** Whether a task can be created from the app (`SCHEDULED_CREATE`, only with the section on). */
   scheduledCreate: boolean;
-  /** The preview of results (off for users). Off: the window asks for no result and a result link is plain text. */
+  /** The preview of results. Off: the window asks for no result and a result link is plain text. */
   resultPreview?: boolean;
   /** The side area shows pages (macOS only). Off: a page's card shows the file in its folder. Both absent with the preview off. */
   resultPages?: boolean;

@@ -68,7 +68,7 @@ app.on('will-quit', () => {
 // `app.isPackaged` alone can be false in the shipped Mac app (system/app-update.ts).
 const packaged = isPackagedBuild({ execPath: process.execPath, appPath: app.getAppPath(), resourcesPath: process.resourcesPath, isPackaged: app.isPackaged });
 const resultPreview = resultPreviewEnabled(packaged);
-// Isolated result pages (off for now): their scheme and app-wide network settings can only be set before the app is ready.
+// Isolated result pages: their scheme and app-wide network settings can only be set before the app is ready.
 if (resultPreview && resultPagesSupported(process.platform)) preparePagePreviews({ commandLine: app.commandLine, protocol, packaged });
 
 let win: BrowserWindow | null = null;

@@ -27,6 +27,7 @@
 - **[Approve before anything runs](#approve-before-anything-runs)**: Claude Code's own permission prompts show up as cards.
 - **[Department chats](#department-chats)**: talk to a department directly; chats run side by side and end with a handoff.
 - **[A live org chart](#a-live-org-chart)**: your departments, their models and who is working right now.
+- **Results beside the chat**: finished documents and pictures open next to the conversation; local web pages do too, on macOS only.
 
 Nothing important happens without your OK: your org's approval rules still apply, and the top bar shows at a glance whether your hq is in sync.
 

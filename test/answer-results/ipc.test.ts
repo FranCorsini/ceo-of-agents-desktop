@@ -95,6 +95,15 @@ describe('getResults', () => {
     expect(JSON.stringify(views)).not.toContain(root);
   });
 
+  it('reads and reveals a file written long before the answer that names it', async () => {
+    const old = new Date('2020-01-01T00:00:00Z');
+    fs.utimesSync(write('old.md', '# Old'), old, old);
+    answer('old.md');
+    expect(await list()).toMatchObject([{ state: 'ok', opens: 'panel', changedAt: old.toISOString() }]);
+    expect(await read()).toMatchObject({ kind: 'document', text: '# Old' });
+    expect(await reveal()).toBe(true);
+  });
+
   it('reads only an assistant entry', async () => {
     write('a.md');
     answer('a.md');
