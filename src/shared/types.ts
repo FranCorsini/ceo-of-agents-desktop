@@ -92,6 +92,8 @@ export interface WaitingItem {
   owner?: string;
   /** The raw due marker of the line, `(due 2026-Q1)` gives `2026-Q1` (a day, a month, a quarter or a year). Absent without a valid marker. */
   due?: string;
+  /** The stream the item belongs to (plugin schema `stream/1`): `(since 2026-12-01; stream on-call)` gives `on-call`, in any order with `by <owner>`. Absent without a valid slug. Not checked against `streams/`. */
+  stream?: string;
   /** Text after " [escalate: holding]" and similar tags is kept in text; this flags the tag. */
   escalate: boolean;
   /** Kind tag after the urgency (plugin 0.14.0+): {ok} approval, {do} a task for the user, {decide} a decision, {wait} a group heading. Null on older lines. */
