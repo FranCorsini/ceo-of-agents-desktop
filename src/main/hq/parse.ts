@@ -152,8 +152,32 @@ export function buildDepartments(org: ParsedOrg, roles: Map<string, string>): De
 
 const ITEM_RE = /^-\s+([A-Z0-9]+-([AD])\d+)(?:\s+\[(high|normal|low)\])?(?:\s+\{(ok|do|decide|wait)\})?:\s*(.*)$/;
 const ESCALATE_RE = /\s*\[escalate: holding\]/;
-/** The trailing `(since YYYY-MM-DD)`, with an optional owner marker as its last `;` part: `(since YYYY-MM-DD; by engineering)`. */
-const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})(?:\s*;\s*[Bb][Yy]\s+([^;()]*?))?\s*\)\s*$/;
+/**
+ * The trailing `(since YYYY-MM-DD)`, with optional `;` parts after the date: `(since YYYY-MM-DD; by engineering; stream on-call)`.
+ * The parts are read by `sinceParts`; one the app does not know is ignored, so the dates are never lost.
+ */
+const SINCE_RE = /\s*\(since (\d{4}-\d{2}-\d{2})((?:\s*;[^;()]*)*)\s*\)\s*$/;
+const BY_PART_RE = /^by\s+(.*)$/i;
+const STREAM_PART_RE = /^stream\s+(\S+)$/i;
+/** A stream slug (plugin schema `stream/1`), the same shape as a chapter slug. */
+const STREAM_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
+
+/** The `;` parts of a since marker (the text after the date): the first owner (`by <owner>`) and the first valid stream (`stream <slug>`). */
+export function sinceParts(rest: string | undefined): { owner: string | null; stream: string | null } {
+  let owner: string | null = null;
+  let stream: string | null = null;
+  for (const raw of (rest ?? '').split(';')) {
+    const part = raw.trim();
+    const by = BY_PART_RE.exec(part);
+    if (by) {
+      if (owner === null) owner = by[1].trim() || null;
+      continue;
+    }
+    const st = STREAM_PART_RE.exec(part);
+    if (st && stream === null && STREAM_SLUG_RE.test(st[1])) stream = st[1];
+  }
+  return { owner, stream };
+}
 
 /** The trailing `(due <due>)` marker before `(since …)`: a day `YYYY-MM-DD`, a month `YYYY-MM`, a quarter `YYYY-Qn` or a year `YYYY`. A malformed value does not match. */
 const DUE_RE = /\s*\(due (\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?|-Q[1-4])?)\)\s*$/;
@@ -164,21 +188,21 @@ function cutDue(text: string): { text: string; due: string | null } {
   return m ? { text: text.slice(0, m.index), due: m[1] } : { text, due: null };
 }
 
-function finishText(raw: string): { text: string; escalate: boolean; since: string | null; owner: string | null; due: string | null } {
+function finishText(raw: string): { text: string; escalate: boolean; since: string | null; owner: string | null; stream: string | null; due: string | null } {
   let text = raw.trim();
   const escalate = ESCALATE_RE.test(text);
   if (escalate) text = text.replace(ESCALATE_RE, '');
   let since: string | null = null;
-  let owner: string | null = null;
+  let parts: { owner: string | null; stream: string | null } = { owner: null, stream: null };
   const m = SINCE_RE.exec(text);
   if (m) {
     since = m[1];
-    owner = m[2]?.trim() || null;
+    parts = sinceParts(m[2]);
     text = text.slice(0, m.index);
   }
   const d = cutDue(text);
   text = d.text;
-  return { text: text.trim().replace(/\s+/g, ' '), escalate, since, owner, due: d.due };
+  return { text: text.trim().replace(/\s+/g, ' '), escalate, since, owner: parts.owner, stream: parts.stream, due: d.due };
 }
 
 const TITLE_RE = /^\*\*([^*:\n]{1,60})\*\*:(?:\s+|$)/;
@@ -260,7 +284,7 @@ export function parseWaiting(stateMd: string): WaitingEntry[] {
     if ('unparsed' in entry) return entry;
     const f = finishText(raw);
     const { title, text } = splitTitle(f.text);
-    return { ...entry, ...(title ? { title } : {}), ...(entry.kind === 'A' && f.owner ? { owner: f.owner } : {}), text, escalate: f.escalate, since: f.since, ...(f.due ? { due: f.due } : {}) };
+    return { ...entry, ...(title ? { title } : {}), ...(entry.kind === 'A' && f.owner ? { owner: f.owner } : {}), text, escalate: f.escalate, since: f.since, ...(f.due ? { due: f.due } : {}), ...(f.stream ? { stream: f.stream } : {}) };
   });
 }
 
@@ -284,9 +308,11 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
     if ('unparsed' in entry) return entry;
     let text = raw.trim();
     let since: string | null = null;
+    let stream: string | null = null;
     const sm = SINCE_RE.exec(text);
     if (sm) {
       since = sm[1];
+      stream = sinceParts(sm[2]).stream;
       text = text.slice(0, sm.index);
     }
     const dm = cutDue(text);
@@ -298,7 +324,7 @@ export function parseTodo(todoMd: string): WaitingEntry[] {
       text = text.slice(0, st.index);
     }
     const split = splitTitle(text.trim().replace(/\s+/g, ' '));
-    return { ...entry, ...(split.title ? { title: split.title } : {}), text: split.text, status, since, ...(dm.due ? { due: dm.due } : {}) };
+    return { ...entry, ...(split.title ? { title: split.title } : {}), text: split.text, status, since, ...(dm.due ? { due: dm.due } : {}), ...(stream ? { stream } : {}) };
   });
 }
 
