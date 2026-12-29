@@ -57,13 +57,18 @@ import { defaultEnv, listPlugins, type PluginInfo } from '../skills/sources';
 import { TipsService } from '../tips/service';
 import type { ResumeQuoteInput, TipsRead, AboutInfo, AppEvent, ConnectorsInfo, DecisionRecord, Department, Dispatch, HealthStatus, OrgChart, OrgChartLive, OrgId, OrgSummary, OrgView, PermissionRules, PluginStatus, PrereqStatus, Settings, SettingsPatch, ThreadId } from '../../shared/types';
 import { countOnYou } from '../../shared/waiting';
-import { EMPTY_BACKFILL, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
+import { EMPTY_BACKFILL, localDayOf, type BackfillCap, type BackfillMode, type BackfillProgress, type ChapterBackfillEstimateResult, type ChapterBackfillResult, type ChaptersInfo, type ResumeResult } from '../../shared/chapters';
 import { readThreadCards, threadsFolderReady } from '../hq/threads';
+import { EMPTY_STREAM_FIND, type PendingStreamClose, type StreamCloseResult, type StreamCreateResult, type StreamDetailResult, type StreamFind, type StreamFindEstimateResult, type StreamFindResult, type StreamsInfo } from '../../shared/streams';
 import { readPeriodSummaries } from '../hq/period-summaries';
 import { dict } from '../../shared/own';
 import { ChapterBackfill } from '../chapters/backfill';
 import { chaptersFile } from '../chapters/store';
 import { buildResume } from '../chapters/resume';
+import { StreamFinder } from '../streams/find';
+import { streamsFile } from '../streams/store';
+import { readStream, readStreams, streamsState } from '../hq/streams';
+import { closeStream } from '../hq/stream-write';
 import { ScheduledTasks } from '../scheduled/service';
 import { recordsResults, resultsSource, type ResultsSource } from './results-recorder';
 import { orgTasksOf } from '../scheduled/record';
@@ -169,11 +174,15 @@ export class OrgManager {
   private readonly tips: TipsService;
   /** The chapter backfill of each org (made when first asked for; its store is read then). */
   private readonly backfills = new Map<OrgId, ChapterBackfill>();
+  /** The "Find my streams" search of each org (made when first asked for; its store is read then). */
+  private readonly finders = new Map<OrgId, StreamFinder>();
   /** The user's cloud scheduled tasks; starts no process while the section is off. */
   private readonly scheduled: ScheduledTasks;
   /** The last view of each org given to the renderer, serialised (see `refreshActiveView`). */
   private readonly sentViews = new Map<OrgId, string>();
   private readonly viewRefreshFailed = failureLog((line) => this.d.log?.(line));
+
+  private pendingCloses: PendingStreamClose[] = [];
 
   constructor(private readonly d: OrgManagerDeps) {
     this.registry = new OrgRegistry(d.dataDir);
@@ -270,11 +279,14 @@ export class OrgManager {
   }
 
   async shutdown(): Promise<void> {
+    // First, before anything that can wait or throw.
+    this.closePendingStreams();
     // No new process from now on (a thread that was about to start one fails its turn), then stop the ones that run.
     this.d.ledger?.close();
     if (this.timer) clearInterval(this.timer);
     this.usageRefresh.stop();
     for (const b of this.backfills.values()) b.pause(); // a headless call in flight is stopped; the cursor stays for the next start
+    for (const f of this.finders.values()) f.pause();
     try {
       for (const r of this.rt.values()) {
         r.watcher?.close();
@@ -381,7 +393,7 @@ export class OrgManager {
     const org = this.summary(e);
     const { departments, unreadable } = this.panelDepartments(orgId, hq);
     const trial = this.scheduled.currentTrial(orgId);
-    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
+    return { org, departments, waiting: hq.waiting, frameworkVersion: hq.org.frameworkVersion, codePrefix: hq.org.id, hasStreams: streamsState(e.path) !== 'hidden', scheduledProblems: this.scheduled.problems(orgId), ...(trial ? { scheduledTrial: trial } : {}), ...(isClosed(e.path) ? { closed: true } : {}), ...(unreadable ? { orgUnreadable: true } : {}) };
   }
 
   /**
@@ -530,6 +542,7 @@ export class OrgManager {
       if (is('inbox')) r.session?.refreshInbox();
       if (is('skills')) this.d.emit({ type: 'skills', orgId }); // company/skills.yaml, .claude/skills or the drafts changed
       if (is('threads')) this.d.emit({ type: 'chapters', orgId }); // a thread card of company/threads/ changed
+      if (is('streams', 'threads', 'org')) this.d.emit({ type: 'streams', orgId }); // streams/, the topics they count or org.status changed
       if (is('scheduled')) {
         this.d.emit({ type: 'scheduled', orgId }); // a record of company/scheduled/ changed
         this.scheduled.recordChanged(orgId);
@@ -581,10 +594,12 @@ export class OrgManager {
   /**
    * Reads the active org again and sends its view only if it differs from the last one sent: the safety net for file
    * events the system dropped without saying so (the window comes back, the computer wakes). Never throws.
+   * The streams are not part of the view: `streams` is always sent, and the renderer reads them again.
    */
   refreshActiveView(): void {
     const orgId = this.registry.activeId();
     if (!orgId) return;
+    this.d.emit({ type: 'streams', orgId });
     try {
       const v = this.buildView(orgId);
       if (!v || JSON.stringify(v) === this.sentViews.get(orgId)) return;
@@ -1332,6 +1347,96 @@ export class OrgManager {
     if (!r.ok) return r;
     session.sendResume(r.wire, r.shown, r.resumeOf, r.quote);
     return { ok: true };
+  }
+
+  // ---------- streams ----------
+
+  private finder(orgId: OrgId): StreamFinder | null {
+    const e = this.registry.get(orgId);
+    if (!e) return null;
+    let f = this.finders.get(orgId);
+    if (!f) {
+      f = new StreamFinder({
+        file: streamsFile(this.d.dataDir, orgId),
+        hqPath: e.path,
+        claudePath: () => this.claudePath,
+        canStart: () => this.canStart(),
+        model: () => DEV.model,
+        language: () => loadHq(e.path).org.chatLanguage,
+        closed: () => isClosed(e.path),
+        spawn: this.d.ledger ? trackedSpawner(this.d.ledger, spawnProcess, { orgId, hqPath: e.path }) : spawnProcess,
+        dismissed: () => this.d.settings.dismissStreamsIntro(orgId),
+        emit: () => this.d.emit({ type: 'streams', orgId }),
+        today: () => localDayOf(new Date().toISOString()),
+      });
+      this.finders.set(orgId, f);
+    }
+    return f;
+  }
+
+  getStreams(orgId: OrgId): StreamsInfo {
+    const e = this.registry.get(orgId);
+    const f = this.finder(orgId);
+    if (!e || !f) return { state: 'hidden', open: [], everOpened: false, aliases: {}, topicCount: 0, readOnly: false, find: { ...EMPTY_STREAM_FIND }, dismissed: false };
+    return { ...readStreams(e.path), readOnly: isClosed(e.path), find: f.status(), dismissed: this.d.settings.streamsIntroDismissed(orgId) };
+  }
+
+  getStream(orgId: OrgId, slug: string): StreamDetailResult {
+    const e = this.registry.get(orgId);
+    return e ? readStream(e.path, slug) : { ok: false, reason: 'gone' };
+  }
+
+  /** The closes still in their Undo time, as the renderer last said them; in memory only, so a crash or a kill leaves those streams open. */
+  setPendingStreamCloses(pending: readonly PendingStreamClose[]): void {
+    this.pendingCloses = pending.filter((p) => this.registry.get(p.orgId)).map(({ orgId, slug }) => ({ orgId, slug }));
+  }
+
+  /** The app is quitting: carries out, synchronously and once, the closes whose Undo has not ended. A failure leaves the stream open. */
+  closePendingStreams(): void {
+    const pending = this.pendingCloses;
+    this.pendingCloses = [];
+    for (const { orgId, slug } of pending) {
+      try {
+        const r = this.closeStream(orgId, slug);
+        if (!r.ok) this.d.log?.(`stream not closed at quit: ${r.reason}`);
+      } catch (err) {
+        this.d.log?.(`stream not closed at quit: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+
+  /** Writes at once: the undo delay is the renderer's. */
+  closeStream(orgId: OrgId, slug: string): StreamCloseResult {
+    this.pendingCloses = this.pendingCloses.filter((p) => p.orgId !== orgId || p.slug !== slug);
+    const e = this.registry.get(orgId);
+    if (!e) return { ok: false, reason: 'gone' };
+    if (isClosed(e.path)) return { ok: false, reason: 'closedOrg' };
+    const r = closeStream(e.path, slug, localDayOf(new Date().toISOString()));
+    if (r !== 'ok') return { ok: false, reason: r };
+    this.d.emit({ type: 'streams', orgId });
+    return { ok: true };
+  }
+
+  estimateStreamFind(orgId: OrgId): StreamFindEstimateResult {
+    return this.finder(orgId)?.estimate() ?? { ok: false, reason: 'unknownOrg' };
+  }
+
+  startStreamFind(orgId: OrgId, opts: { retry?: boolean } = {}): Promise<StreamFindResult> {
+    return this.finder(orgId)?.start(opts) ?? Promise.resolve({ ok: false, reason: 'unknownOrg' });
+  }
+
+  pauseStreamFind(orgId: OrgId): StreamFind | null {
+    return this.finder(orgId)?.pause() ?? null;
+  }
+
+  createStreams(orgId: OrgId, ids: string[]): StreamCreateResult {
+    const out = this.finder(orgId)?.create(ids) ?? { created: [], failed: ids, existing: [] };
+    if (out.created.length > 0) this.d.emit({ type: 'streams', orgId });
+    return out;
+  }
+
+  dismissStreamFind(orgId: OrgId): void {
+    this.finder(orgId)?.dismiss();
   }
 
   /** The hq folder of a known org, null for an unknown one. */
