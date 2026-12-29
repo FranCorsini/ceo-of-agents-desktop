@@ -807,7 +807,7 @@ interface Props {
   rightPanelOpen?: boolean;
   /** The saved `timelineOpen` of the org; undefined while the settings are not loaded. */
   timelineSaved?: boolean;
-  /** The preview of results is on (off for users); `pages`: the side area shows pages. */
+  /** The preview of results is on; `pages`: the side area shows pages. */
   results?: { pages: boolean } | null;
   /** A result or a picture is shown beside the chat now: the timeline docks only where it keeps its room. */
   resultShown?: boolean;
@@ -1447,7 +1447,7 @@ export function ThreadView(p: Props) {
     [p.orgId, p.threadId, canWrite, picturesBeside],
   );
   const pictureFallback = useCallback(() => inputRef.current, []);
-  // ----- the results of answers (off for users) -----
+  // ----- the results of answers -----
   const resultsOn = !!p.results;
   const resultPages = !!p.results?.pages;
   const resultChat = useMemo<ResultChat | null>(

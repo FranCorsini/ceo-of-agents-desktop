@@ -1,4 +1,4 @@
-// The view that shows one local HTML page, isolated. `page-host.ts` puts it in the side area (off for users, RESULT_PREVIEW).
+// The view that shows one local HTML page, isolated. `page-host.ts` puts it in the side area (macOS only).
 //
 // Known and left open: a click by the person on a file field in the page opens the system's file window, and the page can
 // read the file they pick (it cannot send it). A click in the page can also put text on the clipboard, as on any website.

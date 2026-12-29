@@ -58,10 +58,9 @@ describe('resultKind', () => {
 });
 
 describe('the preview flag', () => {
-  it('is off, and the variable turns it on only in an unpackaged run', () => {
-    expect(resultPreviewEnabled(false, {})).toBe(false);
-    expect(resultPreviewEnabled(false, { COA_RESULT_PREVIEW: '0' })).toBe(false);
-    expect(resultPreviewEnabled(false, { COA_RESULT_PREVIEW: '1' })).toBe(true);
-    expect(resultPreviewEnabled(true, { COA_RESULT_PREVIEW: '1' })).toBe(false);
+  it('is on, packaged or not, whatever the development variable says', () => {
+    for (const packaged of [true, false]) {
+      for (const env of [{}, { COA_RESULT_PREVIEW: '0' }, { COA_RESULT_PREVIEW: '1' }]) expect(resultPreviewEnabled(packaged, env)).toBe(true);
+    }
   });
 });
