@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
+import { FocusView, type FocusItem, type FocusLink, type FocusViewLabels, type LookName, type WaitingSequenceAction } from '@ceo-of-agents/design-system';
 import type { WaitingItem } from '../shared/types';
 import type { StreamSummary } from '../shared/streams';
 import { t, tn } from '../shared/strings';
@@ -31,6 +31,8 @@ interface Props {
   ownerOf?(item: WaitingItem): ItemOwnerView | null;
   /** The open stream an item belongs to: its title is the slide's tag. */
   streamOf?(item: WaitingItem): StreamSummary | null;
+  /** The dot of each open stream, by slug. */
+  streamColors?: ReadonlyMap<string, LookName>;
   /** A click on that tag: closes the view and opens the stream. */
   onOpenStream?(slug: string): void;
   /** The chief of staff's name, for "Sent to ..." (absent: the role word). */
@@ -78,7 +80,7 @@ const stripEllipsis = (s: string): string => s.replace(/…$/, '');
 const pendingWords = (a: WaitingSequenceAction): string => t(`waiting.pending.${a.type}`, { key: a.type === 'option' ? a.key : '' });
 
 /** One item as a slide: its meta row, text, links and, for a decision, its card. */
-function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null): FocusItem {
+function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, stream: StreamSummary | null, color?: LookName): FocusItem {
   const kindKey = waitingKindKey(item);
   const day = dayLabel(item.since);
   const due = dueDisplay(item.due);
@@ -106,6 +108,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, st
     titleContent: <InlineBody text={item.title ?? item.text} />,
     kindLabel: kindKey ? t(kindKey) : undefined,
     tagLabel: stream?.title,
+    tagColor: stream ? color : undefined,
     tagActionLabel: stream ? t('waiting.openStream', { title: stream.title }) : undefined,
     urgency: item.urgency ?? 'normal',
     urgencyLabel: item.urgency === 'high' ? t('waiting.urgency.high') : item.urgency === 'low' ? t('waiting.urgency.low') : undefined,
@@ -135,7 +138,7 @@ function slideOf(item: WaitingItem, all: WaitingItem[], avatar: PersonAvatar, st
   };
 }
 
-function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, streamOf, onOpenStream, cosName: cos, backLabel, fallbackFocus }: Props) {
+function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, streamOf, streamColors, onOpenStream, cosName: cos, backLabel, fallbackFocus }: Props) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const { orgId: looksOrg } = useLooksContext();
 
@@ -179,7 +182,10 @@ function FocusBody({ open, orgId, items, startAt, onClose, onReply, ownerOf, str
   const owners = deck.map((i) => ({ item: i, owner: ownerOf?.(i) }));
   const cosName = cos ?? t('orgchart.cos.role');
   const avatars = useDsAvatars(looksOrg, owners.map(({ item, owner }) => ({ id: item.code, target: owner?.target ?? { kind: 'cos' as const }, look: owner?.look, name: owner?.name ?? cosName })));
-  const slides = owners.map(({ item }) => slideOf(item, items, avatars[item.code], streamOf?.(item) ?? null));
+  const slides = owners.map(({ item }) => {
+    const stream = streamOf?.(item) ?? null;
+    return slideOf(item, items, avatars[item.code], stream, stream ? streamColors?.get(stream.slug) : undefined);
+  });
   const byCode = (code: string) => deck.find((i) => i.code === code);
 
   return (
